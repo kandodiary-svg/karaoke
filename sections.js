@@ -5,7 +5,9 @@ const MIN=14,MAX=32,TAIL=10,SHORT=35;
 // 歌詞に区間名があればそれを使い、なければ長い息継ぎの位置で分ける。
 function build(song,notes){
  if(!notes||!notes.length)return [];
- const end=Math.max(song.duration||0,notes.at(-1).e),named=(song.lyrics||[]).filter(l=>l.section);let cuts=[];
+ const named=(song.lyrics||[]).filter(l=>l.section),last=named.at(-1);
+ // 歌詞の後に残るアドリブは採点しない。
+ const end=last?.end?last.end+1:Math.max(song.duration||0,notes.at(-1).e);let cuts=[];
  if(named.length){for(const l of named)if(!cuts.length||cuts.at(-1).name!==l.section)cuts.push({from:l.t,name:l.section});cuts[0].from=Math.min(cuts[0].from,notes[0].s)}
  else{
   cuts=[{from:notes[0].s}];
