@@ -13,6 +13,6 @@ function receive(s){if(!s||!s.kind||!['waiting','sing','result'].includes(s.kind
  else{lyric.classList.remove('word');lyric.textContent=s.lyrics.current;lyric.classList.toggle('line-highlight',s.lyrics.progress>0);lyric.style.setProperty('--lyric-progress',(s.lyrics.progress*100)+'%')}
 }
 const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
-function draw(s,t){PitchView.draw($('displayPitch'),s.notes||[],s.frames||[],t,{big:true,noteName:E.name})}
+function draw(s,t){PitchView.draw($('displayPitch'),s.notes||[],s.frames||[],t,{range:s.range,page:s.page,big:true,noteName:E.name})}
 function tick(now){requestAnimationFrame(tick);if(!state||state.kind!=='sing')return;let age=now-last;if(age>2500&&state.running)$('displayStatus').textContent='接続を確認中…';let t=state.t+(state.running&&age<1000?age/1000*state.speed:0);t=Math.min(t,state.duration);$('displayTime').textContent=fmt(t)+' / '+fmt(state.duration);$('displayFill').style.width=E.clamp(t/state.duration*100,0,100)+'%';if(state.videoSrc){let v=$('displayMVVideo');if(v.readyState>=2&&Math.abs(v.currentTime-t)>.3&&!v.seeking)v.currentTime=Math.min(t,v.duration||t)}draw(state,t)}
 requestAnimationFrame(tick);
