@@ -86,7 +86,12 @@ async function reference(audioBuffer,onProgress=()=>{}){
  if(active&&m!==active.m){if(active.e-active.s>=.11)notes.push(active);active=null}if(m!==null){if(!active)active={s:Math.max(0,x.t-.04),e:x.t+.04,m};else active.e=x.t+.04}}
  if(active&&active.e-active.s>=.11)notes.push(active);return notes.map((n,i)=>({...n,i}));
 }
-function pitchScore(cents){return Math.max(0,100- Math.max(0,Math.abs(cents)-12)*.65)}
+// 合格の幅。半音(100)の手前までを「合っている」とし、音の変わり目は前後0.12秒まで待つ。
+const HIT_CENTS=80,GRACE=.12;
+function pitchScore(cents){const c=Math.abs(cents);return c<=30?100:c<=HIT_CENTS?100-(c-30)*.5:Math.max(0,75-(c-HIT_CENTS)*.625)}
+function foldCents(m,ref){const d=m-ref;return (d-12*Math.round(d/12))*100}
+// 音の変わり目では、すぐ隣の音に合っていても正解にする。
+function centsNear(notes,k,t,m){let best=foldCents(m,notes[k].m);for(const j of [k-1,k+1]){const n=notes[j];if(!n||n.e<t-GRACE||n.s>t+GRACE)continue;const c=foldCents(m,n.m);if(Math.abs(c)<Math.abs(best))best=c}return best}
 function analyze(frames,notes,from=0,to=Infinity){
   // Integrate real time, not frame counts. Missing/late input contributes no voiced
   // time rather than artificially increasing the score. Scope can be a practice interval.
@@ -100,7 +105,7 @@ function analyze(frames,notes,from=0,to=Infinity){
     const intervalA=Math.max(from,n.s,x.elapsed-w/2),intervalB=Math.min(to,n.e,x.elapsed+w/2);w=Math.max(0,intervalB-intervalA);
     if(!groups.has(n.i))groups.set(n.i,[]);validCount++;
     if(!Number.isFinite(x.m)||w<=0)continue;
-    let cents=(x.m-n.m)*100;voicedTime+=w;voicedCount++;pitchSum+=pitchScore(cents)*w;absSum+=Math.abs(cents)*w;if(Math.abs(cents)<=50)accurateTime+=w;
+    let cents=notes[n.i]===n?centsNear(notes,n.i,x.elapsed,x.m):foldCents(x.m,n.m);voicedTime+=w;voicedCount++;pitchSum+=pitchScore(cents)*w;absSum+=Math.abs(cents)*w;if(Math.abs(cents)<=HIT_CENTS)accurateTime+=w;
     groups.get(n.i).push({...x,w,cents});
   }
   let cover=targetTime?clamp(voicedTime/targetTime,0,1):0,p=voicedTime?pitchSum/voicedTime:0;
@@ -112,21 +117,21 @@ function analyze(frames,notes,from=0,to=Infinity){
     // notes count as zero timing; already-in-progress notes do not grade onset.
     let onsetScore=null,onsetError=null;
     if(n.s>=from-.001&&n.s<to-.08){
-      let correct=g.find(x=>Math.abs(x.cents)<=75);
-      if(correct){onsetError=Math.max(0,correct.elapsed-n.s);onsetScore=clamp(100-Math.max(0,onsetError-.045)*180,0,100)}else onsetScore=0;
+      let correct=g.find(x=>Math.abs(x.cents)<=HIT_CENTS);
+      if(correct){onsetError=Math.max(0,correct.elapsed-n.s);onsetScore=clamp(100-Math.max(0,onsetError-GRACE)*150,0,100)}else onsetScore=0;
       attackSum+=onsetScore*Math.min(1,dur);attackWeight+=Math.min(1,dur);
     }
     // Centered pitch variation measures stability, independently of average accuracy.
-    if(g.length>=5&&dur>=.22){let middle=g.filter(x=>x.elapsed>=n.s+.05&&x.elapsed<=n.e-.025);if(middle.length<4)middle=g;const vals=middle.map(x=>x.cents).sort((a,b)=>a-b),med=vals[Math.floor(vals.length/2)],deviations=vals.map(v=>Math.abs(v-med)).sort((a,b)=>a-b);let mad=deviations[Math.floor(deviations.length*.75)];stableSum+=clamp(100-Math.max(0,mad-16)*.85,0,100)*weight;stableWeight+=weight}
+    if(g.length>=5&&dur>=.22){let middle=g.filter(x=>x.elapsed>=n.s+.05&&x.elapsed<=n.e-.025);if(middle.length<4)middle=g;const vals=middle.map(x=>x.cents).sort((a,b)=>a-b),med=vals[Math.floor(vals.length/2)],deviations=vals.map(v=>Math.abs(v-med)).sort((a,b)=>a-b);let mad=deviations[Math.floor(deviations.length*.75)];stableSum+=clamp(100-Math.max(0,mad-30)*.7,0,100)*weight;stableWeight+=weight}
     if(g.length){let start=g[0].elapsed,last=start;for(let x of g){if(x.elapsed-last>.11)start=x.elapsed;last=x.elapsed;longest=Math.max(longest,last-start);if(x.rms>0)levels.push(20*Math.log10(x.rms))}
       if(g.length>=22&&dur>=.85){let vals=g.map(x=>x.cents),mean=avg(vals),cross=[];for(let i=1;i<vals.length;i++)if(vals[i-1]<mean&&vals[i]>=mean)cross.push(g[i].elapsed);let cycles=[];for(let i=1;i<cross.length;i++)cycles.push(cross[i]-cross[i-1]);let good=cycles.filter(v=>v>=.11&&v<=.29),amp=(Math.max(...vals)-Math.min(...vals))/2;if(good.length>=3&&good.length>=cycles.length*.7&&amp>=15&&amp<=100){vibratoCount++;vibratoSeconds+=good.reduce((a,b)=>a+b,0)}}
     }
-    details.push({m:n.m,s:n.s,coverage:c,pitch:weight?g.reduce((a,x)=>a+pitchScore(x.cents)*x.w,0)/weight:0,cents,onsetMs:onsetError===null?null:Math.round(onsetError*1000),accurate:weight?g.filter(x=>Math.abs(x.cents)<=50).reduce((a,x)=>a+x.w,0)/weight*100:0})
+    details.push({m:n.m,s:n.s,coverage:c,pitch:weight?g.reduce((a,x)=>a+pitchScore(x.cents)*x.w,0)/weight:0,cents,onsetMs:onsetError===null?null:Math.round(onsetError*1000),accurate:weight?g.filter(x=>Math.abs(x.cents)<=HIT_CENTS).reduce((a,x)=>a+x.w,0)/weight*100:0})
   }
   const timing=attackWeight?attackSum/attackWeight:p,stability=stableWeight?stableSum/stableWeight:p,coverage=cover*100;
-  const score=voicedCount>=8&&voicedTime>=.17&&targetTime>=.18?clamp((p*.55+timing*.2+stability*.15+coverage*.1)*Math.min(1,cover/.72),0,100):null;
+  const score=voicedCount>=8&&voicedTime>=.17&&targetTime>=.18?clamp((p*.55+timing*.2+stability*.15+coverage*.1)*Math.min(1,cover/.6),0,100):null;
   const sorted=allVoiced.map(x=>x.sung??x.m).sort((a,b)=>a-b),range=sorted.length?[sorted[Math.floor(sorted.length*.03)],sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.97))]]:null;
   return {score,pitch:p,timing,stability,coverage,voiced:voicedCount,frames:validCount,range,details,allVoiced:allVoiced.length,longest,vibratoCount,vibratoSeconds,dynamicRange:levels.length>3?Math.max(...levels)-Math.min(...levels):null,accurate:voicedTime?accurateTime/voicedTime*100:0,meanCents:voicedTime?absSum/voicedTime:null,targetTime,voicedTime};
 }
-return {clamp,hz,midi,name,avg,pitch,PitchTracker,noteAt,exercises,parseLRC,parseMIDI,mono,reference,analyze}
+return {HIT_CENTS,GRACE,centsNear,clamp,hz,midi,name,avg,pitch,PitchTracker,noteAt,exercises,parseLRC,parseMIDI,mono,reference,analyze}
 })();

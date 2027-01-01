@@ -22,6 +22,7 @@ jobs:
           set -euo pipefail
           mkdir -p _site/media
           cp ./*.html ./*.js ./*.css _site/
+          if [ -d media ]; then cp -r media/. _site/media/; fi
           touch _site/.nojekyll
           # 更新が必ず反映されるよう、JS/CSSにバージョンを付ける（古いキャッシュ対策）
           sed -i -E "s/(src|href)=\"([a-z0-9-]+\.(js|css))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/g" _site/*.html

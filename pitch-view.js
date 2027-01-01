@@ -3,23 +3,26 @@
 (function(root){
 'use strict';
 const C={lane:'#8f9fd0',bar:'#e9ecf4',barLow:'#aeb6c9',edge:'#10152b',hit:'#ffd91f',hitLow:'#e0a400',miss:'#ff4322',missLow:'#c41a08',cursor:'#f6ff4a',label:'#d6defa',bgTop:'#2b3568',bgBottom:'#4a5590'};
-const tolerance=.5,frameHalf=.0165,BACK=3.4,AHEAD=4.6;
+const tolerance=.8,GRACE=.12,MIN_RUN=.12,frameHalf=.0165,BACK=3.4,AHEAD=4.6;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 // 1つの基準音の中を「合っている／外れている」の連続区間に分ける。
 // ビブラートで色がちらつかないよう、前後0.1秒の平均の高さで判定する。
-function segments(note,frames){
+function segments(note,frames,near=[]){
  const g=frames.filter(f=>Number.isFinite(f.m)&&Number.isFinite(f.t)&&f.t>=note.s-.001&&f.t<note.e);if(!g.length)return [];
  const out=[];let lo=0,hi=0,sum=0;
  for(let i=0;i<g.length;i++){
   const f=g[i];while(hi<g.length&&g[hi].t<=f.t+.1)sum+=g[hi++].m;while(g[lo].t<f.t-.1)sum-=g[lo++].m;
-  const d=sum/(hi-lo)-note.m,hit=Math.abs(d)<=tolerance,off=hit?0:Math.round(d)||Math.sign(d);
+  const avg=sum/(hi-lo);let d=avg-note.m;d-=12*Math.round(d/12);
+  // 音の変わり目では、すぐ隣の音に合っていれば合格にする。
+  for(const n of near){if(!n||n.e<f.t-GRACE||n.s>f.t+GRACE)continue;let q=avg-n.m;q-=12*Math.round(q/12);if(Math.abs(q)<Math.abs(d)&&Math.abs(q)<=tolerance)d=q}
+  const hit=Math.abs(d)<=tolerance,off=hit?0:Math.round(d)||Math.sign(d);
   const a=Math.max(note.s,f.t-frameHalf),b=Math.min(note.e,f.t+frameHalf),last=out.at(-1);
   if(last&&a-last.e<.09&&last.off===off)last.e=Math.max(last.e,b);
   else{if(last&&a-last.e<.09)last.e=a;out.push({s:a,e:b,off,hit})}
  }
- // 0.07秒未満の一瞬の揺れは前の区間にまとめる。
- const merged=[];for(const x of out){const last=merged.at(-1);if(last&&x.e-x.s<.07&&x.s-last.e<.03)last.e=x.e;else if(last&&last.off===x.off&&x.s-last.e<.09)last.e=x.e;else merged.push({...x})}
- if(merged.length>1&&merged[0].e-merged[0].s<.07&&merged[1].s-merged[0].e<.03){merged[1].s=merged[0].s;merged.shift()}
+ // 0.12秒未満の一瞬の揺れは前の区間にまとめる。
+ const merged=[];for(const x of out){const last=merged.at(-1);if(last&&x.e-x.s<MIN_RUN&&x.s-last.e<.03)last.e=x.e;else if(last&&last.off===x.off&&x.s-last.e<.09)last.e=x.e;else merged.push({...x})}
+ if(merged.length>1&&merged[0].e-merged[0].s<MIN_RUN&&merged[1].s-merged[0].e<.03){merged[1].s=merged[0].s;merged.shift()}
  return merged
 }
 function matchedIntervals(note,frames){return segments(note,frames).filter(x=>x.hit).map(x=>[x.s,x.e])}
@@ -43,10 +46,10 @@ function draw(canvas,notes,inputFrames,t,opts={}){
  const barH=clamp((bottom-top)/Math.max(1,max-min)*1.45,8,big?22:15),cursor=x(t);
  g.save();g.beginPath();g.rect(left,0,span,h);g.clip();
  let live=null;
- for(const n of ns){
+ for(let k=0;k<ns.length;k++){const n=ns[k];
   const a=x(n.s),b=Math.max(a+3,x(n.e)-1.5),yy=y(n.m)-barH/2;
   bar(g,a,yy,b-a,barH,n.s<=t?C.barLow:C.bar,n.s<=t?'#7d869e':C.barLow);
-  for(const q of segments(n,frames)){
+  for(const q of segments(n,frames,[ns[k-1],ns[k+1]])){
    const from=Math.max(a,x(q.s)),to=Math.min(b,Math.max(from+2,x(q.e)));if(to<=from)continue;
    if(q.hit){g.save();rounded(g,a,yy,b-a,barH,3.5);g.clip();bar(g,from-1,yy,to-from+2,barH,C.hit,C.hitLow,false);g.restore();rounded(g,a,yy,b-a,barH,3.5);g.lineWidth=1.8;g.strokeStyle=C.edge;g.stroke()}
    else bar(g,from,clamp(y(n.m+q.off)-barH/2,1,h-barH-1),to-from,barH,C.miss,C.missLow);
