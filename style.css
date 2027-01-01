@@ -150,3 +150,6 @@ body.tv-stage .mv-stage .section-pop{top:42%;flex-direction:row;align-items:base
 body.tv-stage:not(.ui-idle) .mv-stage .lyrics{bottom:128px}body.tv-stage:not(.ui-idle) .mv-stage .kl-row{font-size:min(6.3vw,9vh)}body.tv-stage .mv-stage .section-card .score-large small{color:#cfd8f5}
 .final-section b u{text-decoration:none}
 @media(orientation:portrait){body.tv-stage .mv-stage .mv-frame video{object-fit:contain}body.tv-stage .mv-stage .lyrics,body.tv-stage:not(.ui-idle) .mv-stage .lyrics{bottom:22vh}body.tv-stage .mv-stage .graph-wrap{top:58px}body.tv-stage .mv-stage .graph-wrap canvas{height:18vh}body.tv-stage .mv-stage .stage-side{top:calc(66px + 18vh)}body.tv-stage .mv-stage .controls{flex-wrap:wrap}}
+/* BGM */
+.bgm-btn{display:flex;gap:5px;align-items:center;justify-content:center;width:auto;padding:0 10px;white-space:nowrap}.bgm-btn span{font-size:11px;font-weight:800}.bgm-btn.bgm-off{opacity:.55}
+@media(max-width:760px){.bgm-btn{min-width:34px;padding:0 7px!important;width:auto!important}.bgm-btn span{display:none}.bgm-btn.bgm-off{text-decoration:line-through}}
