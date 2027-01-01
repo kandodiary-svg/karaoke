@@ -125,7 +125,7 @@ function analyze(frames,notes,from=0,to=Infinity){
   }
   const timing=attackWeight?attackSum/attackWeight:p,stability=stableWeight?stableSum/stableWeight:p,coverage=cover*100;
   const score=voicedCount>=8&&voicedTime>=.17&&targetTime>=.18?clamp((p*.55+timing*.2+stability*.15+coverage*.1)*Math.min(1,cover/.72),0,100):null;
-  const sorted=allVoiced.map(x=>x.m).sort((a,b)=>a-b),range=sorted.length?[sorted[Math.floor(sorted.length*.03)],sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.97))]]:null;
+  const sorted=allVoiced.map(x=>x.sung??x.m).sort((a,b)=>a-b),range=sorted.length?[sorted[Math.floor(sorted.length*.03)],sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.97))]]:null;
   return {score,pitch:p,timing,stability,coverage,voiced:voicedCount,frames:validCount,range,details,allVoiced:allVoiced.length,longest,vibratoCount,vibratoSeconds,dynamicRange:levels.length>3?Math.max(...levels)-Math.min(...levels):null,accurate:voicedTime?accurateTime/voicedTime*100:0,meanCents:voicedTime?absSum/voicedTime:null,targetTime,voicedTime};
 }
 return {clamp,hz,midi,name,avg,pitch,PitchTracker,noteAt,exercises,parseLRC,parseMIDI,mono,reference,analyze}

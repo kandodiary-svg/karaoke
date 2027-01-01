@@ -95,3 +95,7 @@ body:not(.light) .auto-calibration .calibration-info,body:not(.light) .auto-cali
 .auto-calibration .auto-cal-btn{justify-self:stretch;min-height:58px;font-size:18px;font-weight:850}
 .mic-output-panel .auto-cal-hint{font-weight:700}
 body:not(.light) .auto-calibration h3,body:not(.light) .auto-calibration .auto-cal-lead,body:not(.light) .auto-cal-steps{color:#e3f3ff}
+body .graph-legend .target-dot,body .display-legend .target-dot{background:#dfe3ee;border:1px solid #10152b}
+body .hit-dot{background:#ffd91f;border:1px solid #10152b}body .miss-dot{background:#ff4322;border:1px solid #10152b}
+.mv-stage .graph-wrap canvas{height:165px}
+@media(max-width:760px){.mv-stage .graph-wrap canvas{height:140px}}

@@ -5,28 +5,37 @@
 'use strict';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,Number(v)||0));
 const MAX_GAIN=16, PULSE_DURATION=.055, PULSE_SPACING=1.1, PULSES=4, LEAD=.45, CAPTURE_TAIL=.96, CAL_RATE=8000;
+const PEAK_TARGET=.55;
+// 直線域のあと滑らかに頭打ちにする。コンプレッサーと違い先読み遅延がない。
+function softCurve(){const n=4097,c=new Float32Array(n);for(let i=0;i<n;i++){const x=(i/(n-1)*2-1)*4,a=Math.abs(x);c[i]=Math.sign(x)*(a<=.6?a:.6+.35*Math.tanh((a-.6)/.35))}return c}
 function createMonitorGraph(ctx,source){
- const highpass=ctx.createBiquadFilter(), delay=ctx.createDelay(.35),gain=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
+ const highpass=ctx.createBiquadFilter(),delay=ctx.createDelay(.35),gain=ctx.createGain(),shaper=ctx.createWaveShaper();
  highpass.type='highpass';highpass.frequency.value=75;highpass.Q.value=.707;
- delay.delayTime.value=0;gain.gain.value=0;
- limiter.threshold.value=-5;limiter.knee.value=3;limiter.ratio.value=20;limiter.attack.value=.002;limiter.release.value=.10;
- source.connect(highpass);highpass.connect(delay);delay.connect(gain);gain.connect(limiter);
- const meter=ctx.createAnalyser?.(),meterBuffer=meter?new Float32Array(1024):null;if(meter){meter.fftSize=1024;limiter.connect(meter);meter.connect(ctx.destination)}else limiter.connect(ctx.destination);
- let active=false,level=0,delayMs=0,disposed=false;
- function assign(param,value,instant=false){const t=ctx.currentTime;param.cancelScheduledValues(t);if(instant){param.setValueAtTime(value,t)}else{param.setTargetAtTime(value,t,.025)}}
+ delay.delayTime.value=0;gain.gain.value=0;shaper.curve=softCurve();shaper.oversample='none';
+ source.connect(highpass);highpass.connect(delay);delay.connect(gain);gain.connect(shaper);
+ const meter=ctx.createAnalyser?.(),meterBuffer=meter?new Float32Array(1024):null;shaper.connect(ctx.destination);if(meter){meter.fftSize=1024;shaper.connect(meter)}
+ let active=false,level=0,delayMs=0,disposed=false,envelope=0,applied=-1;
+ function effective(){return envelope>0?Math.min(level,PEAK_TARGET/envelope):level}
+ function assign(param,value,instant=false,tc=.025){const t=ctx.currentTime;param.cancelScheduledValues(t);if(instant){param.setValueAtTime(value,t)}else{param.setTargetAtTime(value,t,tc)}}
  function set(enabled,volume,ms){
   if(disposed)return false;
   level=clamp(volume,0,MAX_GAIN);delayMs=clamp(ms,0,300);active=!!enabled&&level>0;
-  assign(delay.delayTime,delayMs/1000,false);assign(gain.gain,active?level:0,!active);
+  assign(delay.delayTime,delayMs/1000,false);applied=active?effective():0;assign(gain.gain,applied/4,!active);
   return active;
  }
- function disconnect(){if(disposed)return;set(false,0,0);disposed=true;try{source.disconnect(highpass)}catch{};for(const n of [highpass,delay,gain,limiter,meter].filter(Boolean))try{n.disconnect()}catch{}}
+ // 声の大きさに合わせて増幅を自動で抑え、割れない範囲に収める。
+ function guard(peak){if(disposed||!Number.isFinite(peak))return;envelope=Math.max(peak,envelope*.99);if(!active)return;const next=effective();if(Math.abs(next-applied)>applied*.04){assign(gain.gain,next/4,false,next<applied?.008:.25);applied=next}}
+ function disconnect(){if(disposed)return;set(false,0,0);disposed=true;try{source.disconnect(highpass)}catch{};for(const n of [highpass,delay,gain,shaper,meter].filter(Boolean))try{n.disconnect()}catch{}}
  function meterDb(){if(!active||!meter)return null;meter.getFloatTimeDomainData(meterBuffer);let energy=0;for(const v of meterBuffer)energy+=v*v;return Math.max(-90,20*Math.log10(Math.sqrt(energy/meterBuffer.length)||.000001))}
- return {set,disconnect,meterDb,get active(){return active},get volume(){return level},get delayMs(){return delayMs}};
+ return {set,guard,disconnect,meterDb,get active(){return active},get volume(){return level},get applied(){return applied},get delayMs(){return delayMs}};
 }
+// 男女でキーの高さが違っても歌えるよう、オクターブ違いは同じ音として扱う。
+function fold(m,ref){return Number.isFinite(m)&&Number.isFinite(ref)?m-12*Math.round((m-ref)/12):m}
+function nearestNote(notes,t,limit=2.5){let lo=0,hi=notes.length;while(lo<hi){const mid=(lo+hi)>>1;if(notes[mid].e<=t)lo=mid+1;else hi=mid}const next=notes[lo],prev=notes[lo-1],dn=next?Math.max(0,next.s-t):Infinity,dp=prev?t-prev.e:Infinity,n=dn<=dp?next:prev;return Math.min(dn,dp)<=limit?n:null}
+function autoLatency(ctx){const out=(Number(ctx?.outputLatency)||0)||(Number(ctx?.baseLatency)||0)+.02;return Math.round(clamp(out*1000+30,30,350)/5)*5}
 function correction(value){return clamp(value,-500,800)}
 function correctedTime(rawTime,tempo,offsetMs){return rawTime-correction(offsetMs)/1000*(Number(tempo)||1)}
-function correctFrame(raw,offsetMs,notes,noteAt,from,to){const elapsed=correctedTime(raw.rawElapsed,raw.tempo,offsetMs);if(!Number.isFinite(elapsed)||elapsed<Math.max(0,from)||elapsed>to)return null;const n=noteAt(notes,elapsed);return {elapsed,m:raw.m,target:n?n.m:null,idx:n?n.i:null,rms:raw.rms,confidence:raw.confidence}}
+function correctFrame(raw,offsetMs,notes,noteAt,from,to){const elapsed=correctedTime(raw.rawElapsed,raw.tempo,offsetMs);if(!Number.isFinite(elapsed)||elapsed<Math.max(0,from)||elapsed>to)return null;const n=noteAt(notes,elapsed);const near=n||nearestNote(notes,elapsed);return {elapsed,m:near?fold(raw.m,near.m):raw.m,sung:raw.m,target:n?n.m:null,idx:n?n.i:null,rms:raw.rms,confidence:raw.confidence}}
 function retimeFrames(rawFrames,offsetMs,notes,noteAt,from,to){const result=[];for(const raw of rawFrames){const f=correctFrame(raw,offsetMs,notes,noteAt,from,to);if(f)result.push(f)}result.sort((a,b)=>a.elapsed-b.elapsed);return result.filter((f,i)=>i===0||f.elapsed>result[i-1].elapsed+.002)}
 // Four short, tapered frequency sweeps (not music). Correlate the known
 // waveform against the actual microphone samples on the AudioContext clock.
@@ -68,5 +77,5 @@ function playCalibration(ctx,plan,volume=.18){
  for(const time of plan.times){const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=buffer;gain.gain.value=clamp(volume,0,.25);source.connect(gain);gain.connect(ctx.destination);source.onended=()=>{try{source.disconnect();gain.disconnect()}catch{}};source.start(time);entries.push({source,gain})}
  return ()=>{for(const {source,gain} of entries){try{source.stop()}catch{}try{source.disconnect();gain.disconnect()}catch{}}};
 }
-const api={MAX_GAIN,createMonitorGraph,correctedTime,correctFrame,retimeFrames,correction,pulseWave,planCalibration,createCapture,estimateCalibration,playCalibration};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MicAudio=api;
+const api={MAX_GAIN,fold,nearestNote,autoLatency,createMonitorGraph,correctedTime,correctFrame,retimeFrames,correction,pulseWave,planCalibration,createCapture,estimateCalibration,playCalibration};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MicAudio=api;
 })(typeof window!=='undefined'?window:globalThis);

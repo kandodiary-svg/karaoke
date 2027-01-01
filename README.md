@@ -1,6 +1,6 @@
 # AURAL STAGE — ブライトカラオケ
 
-PC・スマートフォン・テレビ対応のMVカラオケアプリ。入力された音程は青、基準音程バーに一致した部分は鮮明な緑色になります。
+PC・スマートフォン・テレビ対応のMVカラオケアプリ。合っている音程は黄色、外れた音程は赤で実際に歌った高さに表示されます（オクターブ違いは同じ音として採点）。
 
 - 公開サイト: https://kandodiary-svg.github.io/karaoke/
 - ChatGPT Sites: https://aural-stage-karaoke.kandodaiary.chatgpt.site/
