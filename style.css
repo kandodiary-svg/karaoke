@@ -68,3 +68,18 @@ body.light{background:linear-gradient(150deg,#f7fbff 0%,#eaf4ff 48%,#e9f0ff 100%
 @media(max-width:760px){.light .hero{padding:25px 17px;min-height:250px}.light .hero-content{max-width:100%}.hero-photo{opacity:.20;width:65%;right:0}.light .hero h1{font-size:38px}.light .hero p{font-size:14px}.light .hero .buttons{flex-wrap:wrap}.light .mv-song-card .song-info h3{font-size:19px}.light .play-circle{min-width:40px;min-height:40px}.light .graph-legend{gap:7px;font-size:10px}.light .stage-indicators .tag{font-size:10px}}
 
 body.light #toast{background:#174d83;color:#fff;border:1px solid #286fae}
+
+/* Mic mixer: independent speaker monitor gain, extra output delay and scoring offset. */
+.mic-output-panel{display:flex;flex-direction:column;gap:11px}.mic-output-panel p{margin:0;line-height:1.55}
+.monitor-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.monitor-head b{font-size:17px}.monitor-status{display:block;margin-top:5px;font-size:12px;font-weight:800;color:var(--muted)}
+.monitor-switch{display:flex;gap:10px;align-items:center;font-size:13px;font-weight:750}.monitor-switch input{width:19px;height:19px;accent-color:var(--mint)}
+.monitor-on{border-color:#06a16d!important;color:#087d60!important;background:#d9f8ed!important;font-weight:800!important}
+.stage-monitor-state{margin-top:9px;border-top:1px solid var(--line);padding-top:8px}
+.timing-row{display:flex;gap:7px;align-items:center}.timing-row input{flex:1;min-width:40px}.timing-row .btn{flex:none;white-space:nowrap;margin:0}
+.mic-output-panel .form-row{margin:5px 0 3px}.mic-output-panel .form-row label{display:flex;align-items:center;justify-content:space-between;gap:10px}.mic-output-panel output{font-variant-numeric:tabular-nums;font-weight:850;color:var(--accent);white-space:nowrap}
+.mic-output-panel input[type=range]{width:100%;accent-color:var(--accent)}.mic-output-panel .timing-row input[type=range]{width:auto}
+.mic-output-panel .form-row small{display:block;margin-top:5px}.monitor-safety{font-size:12px;line-height:1.5;padding:10px 12px;border-radius:10px;background:#fff2d9;border:1px solid #e6c483;color:#715020}
+.light .mic-output-panel{color:#193e68}.light .monitor-status{color:#176648}.light .monitor-on{box-shadow:0 2px 0 #08774b25}
+.tv-stage .stage-monitor-state{font-size:clamp(11px,1vw,16px)}.tv-stage .stage .controls{row-gap:6px}
+@media(max-width:450px){.timing-row{flex-wrap:wrap}.timing-row input[type=range]{order:-1;flex-basis:100%}.mic-output-panel .form-row label{font-size:12px}}
