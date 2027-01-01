@@ -4,7 +4,7 @@ PC・スマートフォン・テレビ対応のMVカラオケアプリ。合っ�
 
 - 公開サイト: https://kandodiary-svg.github.io/karaoke/
 - ChatGPT Sites: https://aural-stage-karaoke.kandodaiary.chatgpt.site/
-- 収録曲：一歩でいい、庭の柿の木
+- 収録曲：一歩でいい、庭の柿の木、もうええわ
 - 音声は端末内の Web Audio API で処理されます。
 
 ## Pages
