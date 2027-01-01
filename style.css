@@ -83,3 +83,9 @@ body.light #toast{background:#174d83;color:#fff;border:1px solid #286fae}
 .light .mic-output-panel{color:#193e68}.light .monitor-status{color:#176648}.light .monitor-on{box-shadow:0 2px 0 #08774b25}
 .tv-stage .stage-monitor-state{font-size:clamp(11px,1vw,16px)}.tv-stage .stage .controls{row-gap:6px}
 @media(max-width:450px){.timing-row{flex-wrap:wrap}.timing-row input[type=range]{order:-1;flex-basis:100%}.mic-output-panel .form-row label{font-size:12px}}
+.auto-calibration{margin-top:14px;border:1px solid #a9d1e7;background:linear-gradient(135deg,#effaff,#f6fff4);border-radius:14px;padding:14px;display:grid;gap:7px}
+.auto-calibration .btn{justify-self:start;min-height:42px;font-size:15px;white-space:normal}
+.auto-calibration .calibration-info{color:#145176;font-weight:750;margin:1px 0;font-size:14px;line-height:1.6}
+.auto-calibration small{font-size:13px;color:#3a6380;line-height:1.6}
+body:not(.light) .auto-calibration{background:#162d43;border-color:#37516b}
+body:not(.light) .auto-calibration .calibration-info,body:not(.light) .auto-calibration small{color:#bde5fa}
