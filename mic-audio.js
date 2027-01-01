@@ -33,6 +33,12 @@ function createMonitorGraph(ctx,source){
 function fold(m,ref){return Number.isFinite(m)&&Number.isFinite(ref)?m-12*Math.round((m-ref)/12):m}
 function nearestNote(notes,t,limit=2.5){let lo=0,hi=notes.length;while(lo<hi){const mid=(lo+hi)>>1;if(notes[mid].e<=t)lo=mid+1;else hi=mid}const next=notes[lo],prev=notes[lo-1],dn=next?Math.max(0,next.s-t):Infinity,dp=prev?t-prev.e:Infinity,n=dn<=dp?next:prev;return Math.min(dn,dp)<=limit?n:null}
 function autoLatency(ctx){const out=(Number(ctx?.outputLatency)||0)||(Number(ctx?.baseLatency)||0)+.02;return Math.round(clamp(out*1000+30,30,350)/5)*5}
+// 歌った高さの並びとお手本を重ね、いちばん合う時間のズレ（ms）を探す。
+function fitOffset(rawFrames,notes,baseMs,currentMs=0){
+ const v=rawFrames.filter(f=>Number.isFinite(f.m)).slice(-1500);if(v.length<150||!notes.length)return currentMs;
+ const rate=ms=>{let k=0,hit=0;for(const f of v){const t=correctedTime(f.rawElapsed,f.tempo,baseMs+ms);while(k<notes.length&&notes[k].e<=t)k++;const n=notes[k];if(!n||t<n.s)continue;const d=f.m-n.m;if(Math.abs(d-12*Math.round(d/12))<=.6)hit++}return hit/v.length-Math.abs(ms)*.00015};
+ let best=currentMs,top=rate(currentMs);const now=top;for(let ms=-250;ms<=250;ms+=10){const q=rate(ms);if(q>top){top=q;best=ms}}
+ return top>=.4&&top-now>.03?best:currentMs}
 function correction(value){return clamp(value,-500,800)}
 function correctedTime(rawTime,tempo,offsetMs){return rawTime-correction(offsetMs)/1000*(Number(tempo)||1)}
 function correctFrame(raw,offsetMs,notes,noteAt,from,to){const elapsed=correctedTime(raw.rawElapsed,raw.tempo,offsetMs);if(!Number.isFinite(elapsed)||elapsed<Math.max(0,from)||elapsed>to)return null;const n=noteAt(notes,elapsed);const near=n||nearestNote(notes,elapsed);return {elapsed,m:near?fold(raw.m,near.m):raw.m,sung:raw.m,target:n?n.m:null,idx:n?n.i:null,rms:raw.rms,confidence:raw.confidence}}
@@ -77,5 +83,5 @@ function playCalibration(ctx,plan,volume=.18){
  for(const time of plan.times){const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=buffer;gain.gain.value=clamp(volume,0,.25);source.connect(gain);gain.connect(ctx.destination);source.onended=()=>{try{source.disconnect();gain.disconnect()}catch{}};source.start(time);entries.push({source,gain})}
  return ()=>{for(const {source,gain} of entries){try{source.stop()}catch{}try{source.disconnect();gain.disconnect()}catch{}}};
 }
-const api={MAX_GAIN,fold,nearestNote,autoLatency,createMonitorGraph,correctedTime,correctFrame,retimeFrames,correction,pulseWave,planCalibration,createCapture,estimateCalibration,playCalibration};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MicAudio=api;
+const api={MAX_GAIN,fitOffset,fold,nearestNote,autoLatency,createMonitorGraph,correctedTime,correctFrame,retimeFrames,correction,pulseWave,planCalibration,createCapture,estimateCalibration,playCalibration};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MicAudio=api;
 })(typeof window!=='undefined'?window:globalThis);

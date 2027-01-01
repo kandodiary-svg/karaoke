@@ -1,7 +1,7 @@
-// Audio-thread ring buffer. Captures overlapping 4096-sample windows and labels
+// Audio-thread ring buffer. Captures overlapping 2048-sample windows and labels
 // each window by its physical center on the Web Audio sample clock.
 class VocalCapture extends AudioWorkletProcessor {
- constructor(){super();this.n=4096;this.buffer=new Float32Array(this.n);this.index=0;this.filled=0;this.since=0;this.hop=Math.round(sampleRate*.025)}
+ constructor(){super();this.n=2048;this.buffer=new Float32Array(this.n);this.index=0;this.filled=0;this.since=0;this.hop=Math.round(sampleRate*.02)}
  process(inputs,outputs){const a=inputs[0]?.[0];const out=outputs[0];if(out)for(const channel of out)channel.fill(0);if(!a)return true;
  for(let i=0;i<a.length;i++){
    this.buffer[this.index]=a[i];this.index=(this.index+1)%this.n;this.filled=Math.min(this.n,this.filled+1);this.since++;
