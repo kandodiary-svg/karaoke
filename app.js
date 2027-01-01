@@ -314,7 +314,7 @@ function updateLyrics(s,t){
  if(words.length){let html=words.map((w,i)=>'<span class="lyric-word '+(t>=w.t?'sung':'')+'">'+esc(w.text)+'</span>').join('');if(el.dataset.wordHtml!==html){el.innerHTML=html;el.dataset.wordHtml=html}el.classList.remove('line-highlight')}
  else{if(el.textContent!==current||el.dataset.wordHtml){el.textContent=current;el.dataset.wordHtml=''}el.classList.toggle('line-highlight',!!info);if(info)el.style.setProperty('--lyric-progress',(progress*100).toFixed(2)+'%')}
  if(lyric.length&&!s.song.embeddedLyrics)LyricsView.draw($('lyricRows'),lyric,t,s.song.duration);
- $('lyricNext').textContent=next;s.tvLyrics={current,next,progress,words};if(s.video){let cue=$('mvCue'),n=E.noteAt(s.notes,t),up=s.notes.find(x=>x.s>=t);let left=up?up.s-t:Infinity;if(!n&&left>=.45&&left<=5){cue.hidden=false;cue.textContent='歌い出しまで '+Math.ceil(left)+' 秒'}else cue.hidden=true}
+ $('lyricNext').textContent=next;s.tvLyrics={current,next,progress,words};if(s.video){let cue=$('mvCue'),n=E.noteAt(s.notes,t),up=s.notes.find(x=>x.s>=t);let left=up?up.s-t:Infinity;const rest=up?up.s-(s.notes[up.i-1]?.e??0):0;if(!n&&rest>=4&&left>=.45&&left<=5){cue.hidden=false;cue.textContent='歌い出しまで '+Math.ceil(left)+' 秒'}else cue.hidden=true}
 }
 function drawGraph(s,t,voice){let cv=$('pitchGraph');if(!cv)return;const frames=s.frames.filter(f=>f.elapsed>=t-16&&f.elapsed<=t+.12).map(f=>({t:f.elapsed,m:f.m}));PitchView.draw(cv,s.notes,frames,t,{page:PitchView.pageAt(s.pages||=PitchView.paginate(s.notes),t),overlay:!!s.song.videoSrc&&document.body.classList.contains('tv-stage'),range:s.pitchRange||=PitchView.range(s.notes),big:document.body.classList.contains('tv-mode'),noteName:E.name})}
 
