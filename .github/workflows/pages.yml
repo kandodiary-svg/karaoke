@@ -23,6 +23,8 @@ jobs:
           mkdir -p _site/media
           cp ./*.html ./*.js ./*.css _site/
           touch _site/.nojekyll
+          # 更新が必ず反映されるよう、JS/CSSにバージョンを付ける（古いキャッシュ対策）
+          sed -i -E "s/(src|href)=\"([a-z0-9-]+\.(js|css))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/g" _site/*.html
           while read -r hash file; do
             curl --fail --location --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 180 "https://aural-stage-karaoke.kandodaiary.chatgpt.site/$file" --output "_site/$file"
           done < media-sha256.txt

@@ -89,3 +89,9 @@ body.light #toast{background:#174d83;color:#fff;border:1px solid #286fae}
 .auto-calibration small{font-size:13px;color:#3a6380;line-height:1.6}
 body:not(.light) .auto-calibration{background:#162d43;border-color:#37516b}
 body:not(.light) .auto-calibration .calibration-info,body:not(.light) .auto-calibration small{color:#bde5fa}
+.auto-calibration{margin:0 0 18px;padding:20px;border:2px solid #2f8fe0;gap:10px}
+.auto-calibration h3{margin:0;font-size:21px;color:#123f6b}.auto-calibration .auto-cal-lead{margin:0;color:#234f78;line-height:1.6}
+.auto-cal-steps{margin:0;padding-left:1.5em;color:#234f78;line-height:1.8;font-size:14px}
+.auto-calibration .auto-cal-btn{justify-self:stretch;min-height:58px;font-size:18px;font-weight:850}
+.mic-output-panel .auto-cal-hint{font-weight:700}
+body:not(.light) .auto-calibration h3,body:not(.light) .auto-calibration .auto-cal-lead,body:not(.light) .auto-cal-steps{color:#e3f3ff}
