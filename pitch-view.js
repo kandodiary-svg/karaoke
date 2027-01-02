@@ -34,7 +34,7 @@ function range(notes){
  const g=notes.map(n=>[n.m,n.e-n.s]).sort((a,b)=>a[0]-b[0]),all=g.reduce((a,x)=>a+x[1],0),at=q=>{let k=0;for(const x of g)if((k+=x[1])>=all*q)return x[0];return g.at(-1)[0]};
  let min=at(.03)-2.5,max=at(.97)+2.5;if(max-min<14){const x=(14-max+min)/2;min-=x;max+=x}return [min,max];
 }
-// 音程バーは流さず、数秒ぶんを1枚にして固定表示する。息継ぎの位置で次の1枚に切り替える。
+// PC・外部画面では、数秒ぶんを1枚にして固定表示する。息継ぎの位置で次の1枚に切り替える。
 function paginate(notes){
  const out=[];let i=0;while(i<notes.length){const from=notes[i].s;let j=i+1,cut=-1,best=0;
   for(;j<notes.length&&notes[j].e-from<=PAGE-LEAD-.2;j++){const gap=notes[j].s-notes[j-1].e;if(gap>3.5){cut=j;break}if(notes[j].s-from>PAGE*.5&&gap>=best){best=gap;cut=j}}
@@ -43,17 +43,25 @@ function paginate(notes){
  out.forEach((p,k)=>{const q=out[k-1];p.show=q?Math.max((q.last+p.first)/2,p.first-2.5):-Infinity});return out;
 }
 function pageAt(pages,t){if(!pages.length)return {from:Math.floor(Math.max(0,t)/PAGE)*PAGE,len:PAGE};let p=pages[0];for(const x of pages)if(t>=x.show)p=x;return p}
+// スマホは現在位置を固定。曲頭でも負の時刻を許し、先頭の音を飛ばさない。
+function scrollingWindow(span,t){
+ const len=clamp(span/110,2.6,5.4);
+ return {from:t-len*.26,len};
+}
 const views=new WeakMap();
 function draw(canvas,notes,inputFrames,t,opts={}){
  const r=canvas.getBoundingClientRect(),d=Math.min(root.devicePixelRatio||1,2),w=Math.max(1,r.width),h=Math.max(1,r.height);
  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
  const g=canvas.getContext('2d');if(!g)return;g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
- const page=opts.page||pageAt(paginate(notes),t),start=page.from,finish=start+page.len,frames=inputFrames.filter(f=>Number.isFinite(f.m)&&Number.isFinite(f.t)&&f.t>=start-.2&&f.t<=t+.12),ns=notes.filter(n=>page.last!=null?n.s>=page.first-.01&&n.s<page.last:n.e>=start&&n.s<=finish);
+ const big=!!opts.big,over=!!opts.overlay,left=over?0:opts.flow?30:big?44:36;
+ const endX=over?w:w-4,span=Math.max(1,endX-left);
+ const page=opts.flow?scrollingWindow(span,t):opts.page||pageAt(paginate(notes),t);
+ const start=page.from,finish=start+page.len,frames=inputFrames.filter(f=>Number.isFinite(f.m)&&Number.isFinite(f.t)&&f.t>=start-.2&&f.t<=t+.12),ns=notes.filter(n=>page.last!=null?n.s>=page.first-.01&&n.s<page.last:n.e>=start&&n.s<=finish);
  // 縦の範囲は曲全体で固定する。歌っている途中でバーの高さは動かさない。
  const [min,max]=opts.range||range(notes);
- let v=views.get(canvas);if(!v||Math.abs(t-v.t)>1.2)v={t,sparks:[]};
+ let v=views.get(canvas);if(!v||v.w!==w||v.h!==h||t<v.t||t-v.t>1.2)v={t,w,h,sparks:[]};
  const dt=clamp(t-v.t,0,.1);v.t=t;views.set(canvas,v);
- const big=opts.big||false,over=opts.overlay||false,left=over?0:big?44:36,top=9,bottom=Math.max(top+1,h-9),endX=over?w:w-4,span=Math.max(1,endX-left),x=tt=>left+(tt-start)/page.len*span,y=m=>bottom-(clamp(m,min+.6,max-.6)-min)/(max-min)*(bottom-top);
+ const top=9,bottom=Math.max(top+1,h-9),x=tt=>left+(tt-start)/page.len*span,y=m=>bottom-(clamp(m,min+.6,max-.6)-min)/(max-min)*(bottom-top);
  if(over){g.fillStyle='#0a122e73';g.fillRect(0,0,w,h)}else{const grad=g.createLinearGradient(0,0,0,h);grad.addColorStop(0,C.bgTop);grad.addColorStop(1,C.bgBottom);g.fillStyle=grad;g.fillRect(0,0,w,h)}
  g.font='600 '+(big?Math.min(14,Math.max(11,w/100)):10)+'px system-ui';g.textBaseline='middle';
  for(let n=Math.ceil(min);n<=max;n++){const yy=y(n);if(n%2===0){g.lineWidth=1;g.strokeStyle=over?'#ffffff4d':n%12===0?'#b9c6f080':'#8f9fd040';g.beginPath();g.moveTo(left,yy);g.lineTo(endX,yy);g.stroke()}if(!over&&(n%12===0||max-min<20&&n%4===0)){g.fillStyle=C.label;g.fillText(opts.noteName?opts.noteName(n):String(n),3,yy)}}
@@ -79,5 +87,5 @@ function draw(canvas,notes,inputFrames,t,opts={}){
  v.sparks=v.sparks.filter(p=>(p.a-=dt*1.5)>0).slice(-70);for(const p of v.sparks){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=45*dt;g.globalAlpha=p.a;g.fillStyle=p.c;const z=p.z*(.5+p.a*.5);g.beginPath();g.moveTo(p.x,p.y-z*1.7);g.lineTo(p.x+z*.45,p.y-z*.45);g.lineTo(p.x+z*1.7,p.y);g.lineTo(p.x+z*.45,p.y+z*.45);g.lineTo(p.x,p.y+z*1.7);g.lineTo(p.x-z*.45,p.y+z*.45);g.lineTo(p.x-z*1.7,p.y);g.lineTo(p.x-z*.45,p.y-z*.45);g.fill()}
  g.globalAlpha=1;g.restore();
 }
-const api={draw,range,paginate,pageAt,segments,matchedIntervals,colors:C,tolerance};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.PitchView=api;
+const api={draw,scrollingWindow,range,paginate,pageAt,segments,matchedIntervals,colors:C,tolerance};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.PitchView=api;
 })(typeof window!=='undefined'?window:globalThis);

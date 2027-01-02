@@ -374,7 +374,22 @@ function updateLyrics(s,t){
  if(lyric.length&&!s.song.embeddedLyrics)LyricsView.draw($('lyricRows'),lyric,t,s.song.duration);
  $('lyricNext').textContent=next;s.tvLyrics={current,next,progress,words};if(s.video){let cue=$('mvCue'),n=E.noteAt(s.notes,t),up=s.notes.find(x=>x.s>=t);let left=up?up.s-t:Infinity;const rest=up?up.s-(s.notes[up.i-1]?.e??0):0;if(!n&&rest>=4&&left>=.45&&left<=5){cue.hidden=false;cue.textContent='歌い出しまで '+Math.ceil(left)+' 秒'}else cue.hidden=true}
 }
-function drawGraph(s,t,voice){let cv=$('pitchGraph');if(!cv)return;const frames=s.frames.filter(f=>f.elapsed>=t-16&&f.elapsed<=t+.12).map(f=>({t:f.elapsed,m:f.m}));PitchView.draw(cv,s.notes,frames,t,{page:PitchView.pageAt(s.pages||=PitchView.paginate(s.notes),t),overlay:!!s.song.videoSrc&&document.body.classList.contains('tv-stage'),range:s.pitchRange||=PitchView.range(s.notes),big:document.body.classList.contains('tv-mode'),noteName:E.name})}
+function drawGraph(s,t,voice){
+ const cv=$('pitchGraph');if(!cv)return;
+ const flow=phoneStage(),frames=[];
+ // Keep enough history for the visible trail without rescanning the whole song.
+ const since=t-(flow?2:16);
+ for(let i=s.frames.length-1;i>=0;i--){
+  const f=s.frames[i];if(f.elapsed<since)break;
+  if(f.elapsed<=t+.12)frames.push({t:f.elapsed,m:f.m});
+ }
+ frames.reverse();
+ PitchView.draw(cv,s.notes,frames,t,{
+  flow,page:flow?null:PitchView.pageAt(s.pages||=PitchView.paginate(s.notes),t),
+  overlay:!!s.song.videoSrc&&document.body.classList.contains('tv-stage'),
+  range:s.pitchRange||=PitchView.range(s.notes),big:document.body.classList.contains('tv-mode'),noteName:E.name
+ });
+}
 
 // 区間ごとの点数。終わった区間は確定して一覧に残す。
 function drawSections(s){const list=$('sectionList');if(!list)return;const cur=s.sections[s.liveSection];$('sectionNow').textContent=s.listenOnly?'採点なし':cur?cur.name:s.sections[0]?'まもなく '+s.sections[0].name:'採点なし';
