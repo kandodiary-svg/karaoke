@@ -153,3 +153,10 @@ body.tv-stage:not(.ui-idle) .mv-stage .lyrics{bottom:128px}body.tv-stage:not(.ui
 /* BGM */
 .bgm-btn{display:flex;gap:5px;align-items:center;justify-content:center;width:auto;padding:0 10px;white-space:nowrap}.bgm-btn span{font-size:11px;font-weight:800}.bgm-btn.bgm-off{opacity:.55}
 @media(max-width:760px){.bgm-btn{min-width:34px;padding:0 7px!important;width:auto!important}.bgm-btn span{display:none}.bgm-btn.bgm-off{text-decoration:line-through}}
+
+.song-cover.song-art{display:block;height:auto;aspect-ratio:2/1}
+.song-cover.song-art:after{display:none}
+.song-art img{display:block;width:100%;height:100%;object-fit:cover}
+.song-card:has(.song-art) h3{white-space:normal;line-height:1.4;overflow:visible}
+.kl-line{flex:none;width:max-content}
+.lyric-rows,.kl-row{min-width:0;max-width:100%}
