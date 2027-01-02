@@ -126,7 +126,7 @@ body .hit-dot{background:#ffd91f;border:1px solid #10152b}body .miss-dot{backgro
 @media(prefers-reduced-motion:reduce){.score-up,.combo-box.bump,.section-pop.pop,.revealed *{animation:none!important}.revealed .final-section{opacity:1}}
 /* 字幕（2段固定・縁取り・ふりがな） */
 .lyric-rows{display:none}.has-rows .lyric-rows{display:block;width:100%}.has-rows .lyric-current,.has-rows .lyric-next{display:none!important}
-.kl-row{height:1.95em;display:flex;align-items:flex-end;font-size:clamp(20px,3vw,40px);overflow:visible}.kl-row:nth-child(2){justify-content:flex-end}
+.kl-row{height:1.95em;display:flex;justify-content:center;align-items:flex-end;width:100%;box-sizing:border-box;font-size:clamp(20px,3vw,40px);overflow:visible}
 .kl-line{position:relative;white-space:nowrap;font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP","Noto Serif JP",serif;font-weight:800;line-height:1.25;letter-spacing:.04em}
 .kl-base,.kl-sung{paint-order:stroke fill;-webkit-text-stroke:.17em #000;color:#fff;stroke-linejoin:round}.kl-sung{position:absolute;left:0;bottom:0;color:#0d1fc4;-webkit-text-stroke-color:#fff;clip-path:inset(0 100% 0 0)}
 .kl-line rt{font-size:.42em;letter-spacing:0;font-weight:800;-webkit-text-stroke-width:.24em;user-select:none}.kl-line ruby{ruby-align:center}
