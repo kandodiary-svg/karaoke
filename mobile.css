@@ -1,0 +1,104 @@
+#installApp{display:none}
+#micHelp{color:white;text-align:center;max-width:30em;padding-inline:16px}
+#micHelp:empty{display:none}
+@media(max-width:760px),(pointer:coarse) and (max-width:1024px){
+  :root{
+    --safeT:env(safe-area-inset-top,0px);
+    --safeB:env(safe-area-inset-bottom,0px);
+    --edge:max(10px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+    -webkit-text-size-adjust:100%;
+  }
+  button{touch-action:manipulation}
+  body input:not([type=range]),body textarea,body select,body .modal-frame .input{font-size:16px}
+  body:not(.tv-stage) #main{padding:var(--safeT) env(safe-area-inset-right) var(--safeB) env(safe-area-inset-left)}
+  body .topbar{padding-inline:10px;gap:4px}
+  .topbar .top-actions{gap:5px}
+  .topbar .avatar,#crumb,.topbar .bgm-btn span,.topbar #tvBtn span{display:none}
+  #installApp:not([hidden]){display:inline-flex;align-items:center;padding:6px 9px;font-size:12px;min-height:40px;white-space:nowrap}
+  .topbar .top-actions .icon-btn{width:38px;height:40px}
+  .topbar #micStatus{min-height:40px}
+  body .bottom-nav{padding-inline:var(--edge)}
+  body .bottom-nav button{min-height:46px;align-items:center;justify-content:center}
+  body .modal{padding:calc(var(--safeT) + 8px) var(--edge) calc(var(--safeB) + 8px)}
+  body .modal-frame{max-height:100%;overscroll-behavior:contain;padding:18px}
+  .modal-frame .btn,.modal-frame .close-modal{min-height:44px}
+  .modal-frame .close-modal{min-width:44px}
+  body .tap-start{gap:10px;overflow:auto;justify-content:safe center;padding:12px; background:#07172ced}
+  body .tap-start-btn{padding:14px 18px;font-size:18px}
+  body.tv-stage #main .stage{
+    --foot:calc(132px + var(--safeB));
+    --head:calc(54px + var(--safeT));
+    --room:calc(100dvh - var(--head) - var(--foot));
+    position:fixed;inset:0;z-index:50;width:100%;height:100vh;height:100dvh;
+    min-height:0;max-height:none;overflow:hidden;margin:0;padding:0;background:var(--panel)
+  }
+  body.tv-stage #main .mv-stage{background:black}
+  body.tv-stage #main .stage :is(.stage-main,.stage-top){
+    position:static;display:block;padding:0;margin:0;overflow:visible;background:none;border:0;box-shadow:none
+  }
+  body.tv-stage #main .stage-header{
+    position:absolute;inset:var(--safeT) var(--edge) auto;z-index:10;display:flex;
+    flex-flow:row nowrap;gap:6px;margin:0;padding:0;height:50px;align-items:center
+  }
+  body.tv-stage #main .stage-header>div:first-child{min-width:0;flex:1}
+  body.tv-stage #main .stage-header h1{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+  body.tv-stage #main .stage-header .buttons{margin:0;flex-wrap:nowrap}
+  body.tv-stage #main .stage-header .btn{min-height:42px;padding:4px 10px;font-size:12px}
+  body.tv-stage #main :is(.stage-header .eyebrow,.stage-header .subtle,#stageDisplay,#stageFull,.stage-indicators,.progress-track,.section-list,.stage-side .score-card:not(.section-card),.settings-grid){display:none}
+  body.tv-stage #main .stage-main .graph-wrap{
+    position:absolute;inset:var(--head) var(--edge) auto;z-index:3;
+    height:calc(var(--room)*.43);min-height:0;margin:0
+  }
+  body.tv-stage #main .graph-wrap canvas{display:block;width:100%;height:100%;min-height:0}
+  body.tv-stage #main .stage-side{
+    position:absolute;inset:calc(var(--head) + var(--room)*.44) var(--edge) auto auto;
+    z-index:4;display:block;max-width:90%;overflow:hidden
+  }
+  body.tv-stage #main .section-card{display:flex;align-items:center;gap:8px;padding:4px 10px;box-shadow:none;border:0}
+  body.tv-stage #main #sectionNow{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+  body.tv-stage #main #liveScore{font-size:18px;letter-spacing:0;margin:0;white-space:nowrap}
+  body.tv-stage #main #liveScore small{font-size:11px}
+  body.tv-stage #main .stage-main .lyrics:not(.embedded-lyrics){
+    position:absolute;inset:auto var(--edge) calc(var(--foot) + var(--room)*.04);
+    z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    height:calc(var(--room)*.36);min-height:0;width:auto;padding:0;gap:0;margin:0;overflow:visible;text-align:center
+  }
+  body.tv-stage #main .stage .kl-row{font-size:min(8vw,var(--room)*.087);justify-content:center}
+  body.tv-stage #main .mv-stage .mv-frame video{object-fit:contain}
+  body.tv-stage #main .stage .controls{
+    position:absolute;inset:auto var(--edge) calc(36px + var(--safeB));z-index:10;
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:0;margin:0
+  }
+  body.tv-stage #main .stage .controls .btn{
+    min-width:0;width:100%;min-height:44px;height:44px;line-height:1.25;padding:2px;
+    font-size:clamp(11px,3vw,14px);letter-spacing:0;white-space:normal;text-align:center
+  }
+  body.tv-stage #main .stage .timeline{
+    position:absolute;inset:auto var(--edge) var(--safeB);padding:0;height:36px;z-index:10;margin:0;font-size:12px
+  }
+  body.tv-stage #main .mv-stage :is(.timeline,.controls,.stage-header){background:#07172cbb;border-radius:10px}
+  body.tv-stage #main .timeline input{height:28px;touch-action:pan-y}
+}
+@media(max-width:480px){
+  .topbar #micStatus span:last-child{display:none}
+  .topbar #micStatus{width:36px;justify-content:center}
+  .topbar .mobile-brand{font-size:14px;letter-spacing:0}
+}
+@media(max-width:370px){
+  .topbar .mobile-brand{display:none}
+  .topbar .top-actions{width:100%;justify-content:space-between}
+}
+@media(orientation:landscape) and (max-height:540px) and (max-width:760px),(orientation:landscape) and (max-height:540px) and (pointer:coarse) and (max-width:1024px){
+  body.tv-stage #main .stage{--head:calc(46px + var(--safeT));--foot:calc(76px + var(--safeB))}
+  body.tv-stage #main .stage-header{height:44px;padding-right:0}
+  body.tv-stage #main .stage-header>div:first-child{padding-left:32%}
+  body.tv-stage #main .stage-side{inset:calc(var(--safeT) + 5px) auto auto var(--edge);z-index:12;max-width:28%}
+  body.tv-stage #main .stage .controls{grid-template-columns:repeat(6,minmax(0,1fr));bottom:calc(30px + var(--safeB))}
+  body.tv-stage #main .stage .controls .btn{font-size:12px}
+  body.tv-stage #main .stage .timeline{height:30px}
+  body.tv-stage #main .stage-main .lyrics:not(.embedded-lyrics){height:calc(var(--room)*.51);bottom:var(--foot)}
+  body.tv-stage #main .stage .kl-row{font-size:min(5vw,var(--room)*.125)}
+}
+@media(max-width:760px){
+  body:not(.tv-mode):not(.result-screen) #main{padding-bottom:calc(72px + var(--safeB))}
+}
