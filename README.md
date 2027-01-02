@@ -4,7 +4,7 @@ PC・スマートフォン・テレビ対応のMVカラオケアプリ。合っ�
 
 - 公開サイト: https://kandodiary-svg.github.io/karaoke/
 - ChatGPT Sites: https://aural-stage-karaoke.kandodaiary.chatgpt.site/
-- 収録曲：ユーザー提供曲4曲＋歴史的な唱歌・童謡・国歌24曲（計28曲）。追加分の底本と音源生成コードは source/add-public-domain-extra.py に記録。
+- 収録曲：ユーザー提供曲4曲＋歴史的な唱歌・童謡・国歌88曲（計92曲）。現行の伴奏・ガイド・楽譜情報は MUSIC.md と ensemble.js を参照。
 - 音声は端末内の Web Audio API で処理されます。
 
 ## Pages
