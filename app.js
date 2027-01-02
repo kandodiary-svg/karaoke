@@ -65,14 +65,17 @@ async function removeSong(id){let d=await getDB();await new Promise((res,rej)=>{
 async function loadSongs(){try{let d=await getDB();custom=await new Promise((res,rej)=>{let r=d.transaction('songs').objectStore('songs').getAll();r.onsuccess=()=>res(r.result.reverse());r.onerror=()=>rej(r.error)});if(view==='home'||view==='library')render()}catch(e){toast('端末内ライブラリにアクセスできません')}}
 async function getContext(){if(!context){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error('Web Audio APIが利用できません');try{context=new C({latencyHint:'interactive'})}catch{context=new C()}}if(context.state!=='running'&&context.state!=='closed')await context.resume();return context}
 // エコー抑制は歌声まで消すため、自分の声をスピーカーへ返す設定のときは使わない。
+function cleanInput(echoCancellation){
+ return {echoCancellation,noiseSuppression:false,autoGainControl:false,latency:{ideal:0},channelCount:{ideal:1}};
+}
 function voiceProcessing(){return !!settings.speakerMode&&!settings.monitorEnabled}
-async function syncVoiceProcessing(){const track=stream?.getAudioTracks()[0];if(!track||calibration)return;const want=voiceProcessing(),now=track.getSettings?.()||{};if((now.echoCancellation??false)===want&&!now.noiseSuppression)return;try{await track.applyConstraints({echoCancellation:want,noiseSuppression:false,autoGainControl:false})}catch{}}
+async function syncVoiceProcessing(){const track=stream?.getAudioTracks()[0];if(!track||calibration)return;const want=voiceProcessing(),now=track.getSettings?.()||{};if((now.echoCancellation??false)===want&&!now.noiseSuppression&&!now.autoGainControl)return;try{await track.applyConstraints(cleanInput(want))}catch{}}
 function latencyOf(s){return settings.latency+(s?.fit||0)}
 function retime(s){s.frames=MicAudio.retimeFrames(s.rawFrames||[],latencyOf(s),s.notes,E.noteAt,s.from,Math.min(s.to,s.song.duration));for(const i in s.doneScores)s.doneScores[i]=SongSections.score(E.analyze,s.frames,s.notes,s.sections[i],s.from,s.sections[i].to)}
 // 歌っている間に、残っている採点の遅れを自動で詰める。
-function fitTiming(s,now){if(now-(s.lastFit||0)<2000||!s.notes.length)return;s.lastFit=now;const ms=MicAudio.fitOffset(s.rawFrames,s.notes,settings.latency,s.fit||0);if(ms!==(s.fit||0)){s.fit=ms;retime(s)}}
+function fitTiming(s,now){if(settings.latencyTouched||settings.calibrationResult||now-(s.lastFit||0)<2000||!s.notes.length)return;s.lastFit=now;const ms=MicAudio.fitOffset(s.rawFrames,s.notes,settings.latency,s.fit||0);if(ms!==(s.fit||0)){s.fit=ms;retime(s);updateMonitorControls()}}
 function warnOutputDelay(s){if(s.delayWarned||!s.monitorEnabled||s.listenOnly||!context)return;const ms=Math.round(((context.baseLatency||0)+(context.outputLatency||0))*1000);if(ms<80)return;s.delayWarned=true;toast('スピーカー側で約'+ms+'msの遅れがあります。Bluetoothなら有線に替えてください')}
-function applyAutoLatency(){if(settings.latencyTouched||settings.calibrationResult||settings.latency&&!settings.latencyAuto)return;const ms=MicAudio.autoLatency(context);if(ms===settings.latency)return;settings.latency=ms;settings.latencyAuto=true;saveSettings();const s=session;if(s)retime(s);updateMonitorControls()}
+function applyAutoLatency(){if(settings.latencyTouched||settings.calibrationResult||settings.latency&&!settings.latencyAuto)return;const ms=MicAudio.autoLatency(context,stream?.getAudioTracks()[0]);if(ms===settings.latency&&settings.latencyAuto)return;settings.latency=ms;settings.latencyAuto=true;saveSettings();const s=session;if(s)retime(s);updateMonitorControls()}
 let micPending=null;function connectMic(){return micPending||=openMic().finally(()=>{micPending=null})}
 async function openMic(){
  if(stream&&stream.getAudioTracks().some(t=>t.readyState==='live')){await getContext();if(!micMonitor&&micSource)attachMonitor();await syncVoiceProcessing();applyAutoLatency();applyMonitorState();return true}
@@ -80,11 +83,11 @@ async function openMic(){
  const ctx=await getContext();
  // Request a clean, unprocessed single channel. Headphones prevent guide audio leaking
  // back into the microphone. Browsers may ignore unsupported constraints.
- const suppress=voiceProcessing(),audio={channelCount:{ideal:1},echoCancellation:suppress,noiseSuppression:false,autoGainControl:false,latency:{ideal:0}};if(settings.micDevice)audio.deviceId={exact:settings.micDevice};
+ const suppress=voiceProcessing(),audio=cleanInput(suppress);if(settings.micDevice)audio.deviceId={exact:settings.micDevice};
  try{stream=await navigator.mediaDevices.getUserMedia({audio,video:false})}catch(e){if(!settings.micDevice||!['NotFoundError','OverconstrainedError'].includes(e.name))throw e;settings.micDevice='';saveSettings();delete audio.deviceId;stream=await navigator.mediaDevices.getUserMedia({audio,video:false});toast('指定したマイクが見つからないため標準入力に切り替えました。')}
- micSource=ctx.createMediaStreamSource(stream);analyser=ctx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0;micData=new Float32Array(analyser.fftSize);micSource.connect(analyser);attachMonitor();
+ startPitchWorker();micSource=ctx.createMediaStreamSource(stream);analyser=ctx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0;micData=new Float32Array(analyser.fftSize);micSource.connect(analyser);attachMonitor();
  latestMic=null;micTracker.reset();lastMicAt=0;analysisMode='互換モード';
- if(ctx.audioWorklet&&window.AudioWorkletNode){try{await ctx.audioWorklet.addModule('mic-worklet.js');micWorklet=new AudioWorkletNode(ctx,'aural-vocal-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});micSink=ctx.createGain();micSink.gain.value=0;micSource.connect(micWorklet);micWorklet.connect(micSink).connect(ctx.destination);
+ if(ctx.audioWorklet&&window.AudioWorkletNode){try{await ctx.audioWorklet.addModule('mic-worklet.js?v=18');micWorklet=new AudioWorkletNode(ctx,'aural-vocal-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});micSink=ctx.createGain();micSink.gain.value=0;micSource.connect(micWorklet);micWorklet.connect(micSink).connect(ctx.destination);
  micWorklet.port.onmessage=e=>{if(e.data?.buffer&&Number.isFinite(e.data.center)){if(view==='stage'||view==='settings')captureMic(e.data.buffer,e.data.center)}};
  micWorklet.onprocessorerror=()=>{analysisMode='互換モード';micWorklet?.disconnect();micWorklet=null};analysisMode='高精度 50 Hz';
  }catch(e){analysisMode='互換モード';micWorklet?.disconnect();micWorklet=null}}
@@ -115,10 +118,13 @@ function updateMonitorControls(){
   const calBtn=$(prefix+'AutoCalibrate'),calStatus=$(prefix+'CalStatus');
   if(calBtn){calBtn.textContent=calibration?'■ 測定を中止':'♫ テスト音で自動調整';calBtn.disabled=!!s?.listenOnly&&prefix==='mix'}
   if(calStatus)calStatus.textContent=calibrationMessage||(settings.calibrationResult?'前回：'+settings.calibrationResult.ms+' ms（'+settings.calibrationResult.count+'/4 回検出）':'測定開始後、4回の「ピッ」という音が鳴ります。');
-  if($(prefix+'HardwareDelay')){let measured=(Number(context?.baseLatency)||0)+(Number(context?.outputLatency)||0);$(prefix+'HardwareDelay').textContent=measured>0?'端末の出力処理の目安：約 '+Math.round(measured*1000)+' ms（マイク・機器固有の遅延は別）':'出力先：端末で選択したスピーカー／テレビ。機器固有の遅延は端末に依存します。'}
+  if($(prefix+'HardwareDelay')){
+   const measured=(Number(context?.baseLatency)||0)+(Number(context?.outputLatency)||0);$(prefix+'HardwareDelay').textContent=(settings.monitorDelayMs?'追加遅延 '+settings.monitorDelayMs+' ms':'直接出力・追加遅延なし')+
+   (measured>0?' ／ 端末出力の推定 '+Math.round(measured*1000)+' ms':' ／ 端末出力の遅延は不明')+
+   ' ／ 採点補正 '+latencyOf(s)+' ms（'+(settings.calibrationResult?.ms===settings.latency?'テスト音':settings.latencyTouched?'手動':'自動')+'）'}
  }
 }
-function updateTiming(value){settings.latencyTouched=true;settings.latencyAuto=false;settings.latency=MicAudio.correction(Math.round(Number(value)||0));saveSettings();const s=session;if(s){s.fit=0;retime(s);s.lastStat=0;if(!s.running){drawGraph(s,s.elapsed,null);window.TVController?.broadcast(s,s.elapsed,true)}}updateMonitorControls()}
+function updateTiming(value){calibrationMessage='';settings.calibrationResult=null;settings.latencyTouched=true;settings.latencyAuto=false;settings.latency=MicAudio.correction(Math.round(Number(value)||0));saveSettings();const s=session;if(s){s.fit=0;retime(s);s.lastStat=0;if(!s.running){drawGraph(s,s.elapsed,null);window.TVController?.broadcast(s,s.elapsed,true)}}updateMonitorControls()}
 // Calibrate round-trip acoustic timing without sending the captured test audio
 // anywhere. Suspend the song and the monitor to prevent feedback and false scoring.
 function cancelCalibration(){
@@ -127,14 +133,14 @@ function cancelCalibration(){
 async function runCalibration(){
  if(calibration)return;const s=session;if(s?.listenOnly&&view==='stage')return;
  if(s?.running)pauseSession();monitorTest=false;
- const c={cancelled:false,capture:null,stopSound:null,finish:null};calibration=c;window.BGM?.sync();calibrationMessage='マイクを接続しています…';applyMonitorState();
+ pitchEpoch++;const c={cancelled:false,capture:null,stopSound:null,finish:null};calibration=c;window.BGM?.sync();calibrationMessage='マイクを接続しています…';applyMonitorState();
  let track=null,restore=null,timer=null;
  try{
   await connectMic();if(c.cancelled||calibration!==c)return;
   const ctx=context;track=stream?.getAudioTracks()[0];if(!track||track.readyState!=='live')throw Error('マイクに接続できません。');
   // Echo cancellation may erase the speaker test tone. Temporarily request an unprocessed signal.
   const actual=track.getSettings?.()||{};restore={echoCancellation:actual.echoCancellation??!!settings.speakerMode,noiseSuppression:actual.noiseSuppression??!!settings.speakerMode};
-  if(restore.echoCancellation||restore.noiseSuppression){try{await track.applyConstraints({echoCancellation:false,noiseSuppression:false})}catch{}}
+  if(restore.echoCancellation||restore.noiseSuppression){try{await track.applyConstraints(cleanInput(false))}catch{}}
   if(c.cancelled||calibration!==c)return;
   await getContext();const plan=MicAudio.planCalibration(ctx.currentTime+.15);c.capture=MicAudio.createCapture(ctx.sampleRate,plan);c.stopSound=MicAudio.playCalibration(ctx,plan);
   const wall=performance.now();calibrationMessage='測定開始：静かにお待ちください。';updateMonitorControls();
@@ -158,7 +164,7 @@ async function runCalibration(){
  }catch(e){if(!c.cancelled){calibrationMessage=e.name==='NotAllowedError'?'マイク使用を許可して再測定してください。':e.message||'測定できませんでした。';toast('自動測定が完了できませんでした')}}
  finally{
   clearInterval(timer);c.stopSound?.();c.capture=null;
-  if(track?.readyState==='live'&&restore&&(restore.echoCancellation||restore.noiseSuppression)){try{await track.applyConstraints(restore)}catch{}}
+  if(track?.readyState==='live'&&restore&&(restore.echoCancellation||restore.noiseSuppression)){try{await track.applyConstraints({...cleanInput(false),...restore})}catch{}}
   if(calibration===c){calibration=null;micTracker.reset();latestMic=null;applyMonitorState()}
  }
 }
@@ -167,7 +173,7 @@ function calibrationCard(prefix,disabled=''){
 }
 function monitorPanel(prefix,inStage=false){
  const enabled=inStage?!!session?.monitorEnabled:!!settings.monitorEnabled,disabled=inStage&&session?.listenOnly?'disabled':'';
- return '<div class="mic-output-panel"><div class="monitor-head"><div><b>マイク音声出力</b><small id="'+prefix+'MonitorStatus" class="monitor-status" role="status">出力停止中</small></div><label class="monitor-switch"><span>歌唱中に出力</span><input id="'+prefix+'MonitorToggle" type="checkbox" '+(enabled?'checked':'')+' '+disabled+'></label></div><p class="subtle">自分の声が伴奏と同じスピーカーから流れます。ハウリング防止のため、音量を小さくしてから調整してください。</p>'+(!inStage?'<button id="'+prefix+'MonitorTest" class="btn small" type="button">♫ 自分の声をスピーカーで確認</button>':'')+'<div class="form-row"><label for="'+prefix+'MonitorVolume">マイク出力音量 <output id="'+prefix+'MonitorVolumeVal">'+Math.round(settings.monitorVolume*100)+'%</output></label><input id="'+prefix+'MonitorVolume" type="range" min="0" max="1600" step="1" value="'+Math.round(settings.monitorVolume*100)+'" '+disabled+'><small>0%：ミュート ／ 100%：原音量 ／ 最大1600%。声が割れないよう、大きすぎる分は自動で抑えます。</small><div class="meter-label"><span>増幅後の出力レベル</span><span id="'+prefix+'MonitorDb">— dBFS</span></div><div class="meter-track"><i id="'+prefix+'MonitorMeter" style="background:var(--mint)"></i></div></div><div class="form-row"><label for="'+prefix+'MonitorDelay">歌声のスピーカー出力遅延 <output id="'+prefix+'MonitorDelayVal">'+settings.monitorDelayMs+' ms</output></label><div class="timing-row"><input id="'+prefix+'MonitorDelay" type="range" min="0" max="300" step="5" value="'+settings.monitorDelayMs+'" '+disabled+'><button class="btn small" id="'+prefix+'DelayZero" type="button" '+disabled+'>0 ms</button></div><small>0 ms が最短。必要な場合だけ出力を遅らせます。</small><small id="'+prefix+'HardwareDelay"></small></div><div class="form-row timing-calibration"><label for="'+prefix+'MicTiming">採点・音程バーのタイミング補正 <output id="'+prefix+'MicTimingVal">'+(settings.latency>0?'+':'')+settings.latency+' ms</output></label><div class="timing-row"><button class="btn small" id="'+prefix+'TimingMinus" type="button" '+disabled+'>− 10</button><input id="'+prefix+'MicTiming" type="range" min="-500" max="800" step="5" value="'+settings.latency+'" '+disabled+'><button class="btn small" id="'+prefix+'TimingPlus" type="button" '+disabled+'>＋ 10</button><button class="btn small" id="'+prefix+'TimingZero" type="button" '+disabled+'>リセット</button></div><small>音程バーが歌声より遅れる → ＋。早すぎる → −。伴奏とMVのタイミングは変更しません。</small><small class="auto-cal-hint">自動で合わせるときは、この画面の一番上の「テスト音で自動調整」を押してください。</small></div><div class="monitor-safety">ピーッという音が出たらすぐマイク音をOFFにし、マイクをスピーカーから離してください。出力遅延は実際の機器の遅延より短くはできません。</div></div>';
+ return '<div class="mic-output-panel"><div class="monitor-head"><div><b>マイク音声出力</b><small id="'+prefix+'MonitorStatus" class="monitor-status" role="status">出力停止中</small></div><label class="monitor-switch"><span>歌唱中に出力</span><input id="'+prefix+'MonitorToggle" type="checkbox" '+(enabled?'checked':'')+' '+disabled+'></label></div><p class="subtle">自分の声が伴奏と同じスピーカーから流れます。ハウリング防止のため、音量を小さくしてから調整してください。</p>'+(!inStage?'<button id="'+prefix+'MonitorTest" class="btn small" type="button">♫ 自分の声をスピーカーで確認</button>':'')+'<div class="form-row"><label for="'+prefix+'MonitorVolume">マイク出力音量 <output id="'+prefix+'MonitorVolumeVal">'+Math.round(settings.monitorVolume*100)+'%</output></label><input id="'+prefix+'MonitorVolume" type="range" min="0" max="1600" step="1" value="'+Math.round(settings.monitorVolume*100)+'" '+disabled+'><small>0%：ミュート ／ 100%：原音量 ／ 最大1600%。声が割れないよう、大きすぎる分は自動で抑えます。</small><div class="meter-label"><span>増幅後の出力レベル</span><span id="'+prefix+'MonitorDb">— dBFS</span></div><div class="meter-track"><i id="'+prefix+'MonitorMeter" style="background:var(--mint)"></i></div></div><div class="form-row"><label for="'+prefix+'MonitorDelay">歌声のスピーカー出力遅延 <output id="'+prefix+'MonitorDelayVal">'+settings.monitorDelayMs+' ms</output></label><div class="timing-row"><input id="'+prefix+'MonitorDelay" type="range" min="0" max="300" step="5" value="'+settings.monitorDelayMs+'" '+disabled+'><button class="btn small" id="'+prefix+'DelayZero" type="button" '+disabled+'>最短にする</button></div><small>0 ms では遅延処理を通さずに出力します。Bluetooth の遅れが気になる場合は有線イヤホンをお試しください。</small><small id="'+prefix+'HardwareDelay"></small></div><div class="form-row timing-calibration"><label for="'+prefix+'MicTiming">採点・音程バーのタイミング補正 <output id="'+prefix+'MicTimingVal">'+(settings.latency>0?'+':'')+settings.latency+' ms</output></label><div class="timing-row"><button class="btn small" id="'+prefix+'TimingMinus" type="button" '+disabled+'>− 10</button><input id="'+prefix+'MicTiming" type="range" min="-500" max="800" step="5" value="'+settings.latency+'" '+disabled+'><button class="btn small" id="'+prefix+'TimingPlus" type="button" '+disabled+'>＋ 10</button><button class="btn small" id="'+prefix+'TimingZero" type="button" '+disabled+'>リセット</button><button class="btn small" id="'+prefix+'TimingAuto" type="button" '+disabled+'>端末に合わせる</button></div><small>音程バーが歌声より遅れる → ＋。早すぎる → −。伴奏とMVのタイミングは変更しません。</small><small class="auto-cal-hint">自動で合わせるときは、この画面の一番上の「テスト音で自動調整」を押してください。</small></div><div class="monitor-safety">ピーッという音が出たらすぐマイク音をOFFにし、マイクをスピーカーから離してください。出力遅延は実際の機器の遅延より短くはできません。</div></div>';
 }
 function bindMonitorPanel(prefix,inStage=false){
  let toggle=$(prefix+'MonitorToggle'),vol=$(prefix+'MonitorVolume'),delay=$(prefix+'MonitorDelay'),timing=$(prefix+'MicTiming');
@@ -176,6 +182,13 @@ function bindMonitorPanel(prefix,inStage=false){
  if(delay)delay.oninput=e=>{settings.monitorDelayMs=E.clamp(+e.target.value,0,300);saveSettings();applyMonitorState()};
  bind(prefix+'DelayZero',()=>{settings.monitorDelayMs=0;saveSettings();applyMonitorState()});
  if(timing){timing.oninput=e=>{$(prefix+'MicTimingVal').textContent=(+e.target.value>0?'+':'')+e.target.value+' ms'};timing.onchange=e=>updateTiming(+e.target.value)}
+ bind(prefix+'TimingAuto',async()=>{
+  if(calibration)return;
+  try{await connectMic()}catch{toast('マイクを接続してからもう一度お試しください');return}
+  settings.latencyTouched=false;settings.latencyAuto=true;settings.calibrationResult=null;
+  calibrationMessage='';if(session){session.fit=0;retime(session)}
+  applyAutoLatency();saveSettings();updateMonitorControls();toast('端末情報から採点の遅れを推定しました');
+ });
  bind(prefix+'TimingMinus',()=>updateTiming(settings.latency-10));bind(prefix+'TimingPlus',()=>updateTiming(settings.latency+10));bind(prefix+'TimingZero',()=>updateTiming(0));
  bind(prefix+'AutoCalibrate',()=>calibration?cancelCalibration():runCalibration());
  bind(prefix+'MonitorTest',async()=>{if(calibration)return;if(monitorTest){monitorTest=false;applyMonitorState();return}try{await connectMic();if(view!=='settings')return;if(!micMonitor)throw Error('この機器ではマイク出力が利用できません');monitorTest=true;applyMonitorState();toast('マイクの歌声をスピーカーへ出力しています')}catch(e){monitorTest=false;applyMonitorState();toast(e.name==='NotAllowedError'?'マイク使用を許可してください':e.message||'マイク出力に接続できません')}});
@@ -190,16 +203,49 @@ async function refreshMicrophones(){
 }
 navigator.mediaDevices?.addEventListener?.('devicechange',refreshMicrophones);
 function disconnectMic(){
+ pitchEpoch++;pitchWorker?.terminate();pitchWorker=null;
  cancelCalibration();monitorTest=false;monitorActive=false;if(micMonitor){micMonitor.disconnect();micMonitor=null}
  let old=stream;stream=null;
  if(old)old.getTracks().forEach(t=>{t.onended=null;t.stop()});
  if(micWorklet){micWorklet.port.onmessage=null;micWorklet.disconnect();micWorklet=null}
  micSink?.disconnect();micSink=null;analyser=null;micSource?.disconnect();micSource=null;latestMic=null;micTracker.reset();analysisMode='未接続';updateMic();refreshMicrophones();updateMonitorControls()
 }
+let pitchWorker=null,pitchEpoch=0,pitchPending=0;
+function startPitchWorker(){
+ if(pitchWorker||!window.Worker)return;
+ try{
+  const worker=new Worker('pitch-worker.js?v=18');pitchWorker=worker;pitchPending=0;
+  worker.onerror=()=>{worker.terminate();if(pitchWorker===worker)pitchWorker=null};
+  worker.onmessage=({data})=>{
+   if(worker!==pitchWorker)return;
+   pitchPending--;
+   if(data.epoch===pitchEpoch&&!calibration&&stream)acceptPitch(data.pitch,data.center,data.rawElapsed);
+  };
+ }catch{pitchWorker=null}
+}
 function captureMic(buffer,center){
- if(!context||!stream)return;if(calibration){calibration.capture?.add(buffer,center);return}let q=E.pitch(buffer,context.sampleRate,settings.noise),tracked=micTracker.push(q,center);latestMic={...tracked,center};lastMicAt=performance.now();let peak=0;for(let i=0;i<buffer.length;i++){const v=Math.abs(buffer[i]);if(v>peak)peak=v}micMonitor?.guard(peak);
- let s=session;if(view!=='stage'||!s?.running||s.finished||s.listenOnly)return;
- let now=currentTime(s),rawElapsed=now-(context.currentTime-center)*s.speed;
+ if(!context||!stream)return;
+ if(calibration){calibration.capture?.add(buffer,center);return}
+ const s=session,age=context.currentTime-center;
+ if(view==='stage'&&(!s?.running||s.listenOnly||s.finished||center<s.captureStart))return;
+ if(age>.3)return;
+ let peak=0;for(let i=0;i<buffer.length;i++)peak=Math.max(peak,Math.abs(buffer[i]));
+ micMonitor?.guard(peak);
+ // Anchor before sending work away so scheduling jitter cannot shift scores.
+ const rawElapsed=view==='stage'?currentTime(s)-age*s.speed:null;
+ if(pitchWorker){
+  if(pitchPending>=4)return;
+  const samples=buffer===micData?buffer.slice():buffer;
+  pitchWorker.postMessage({buffer:samples,rate:context.sampleRate,noise:settings.noise,center,epoch:pitchEpoch,rawElapsed},[samples.buffer]);
+  pitchPending++;return;
+ }
+ acceptPitch(E.pitch(buffer,context.sampleRate,settings.noise),center,rawElapsed);
+}
+function acceptPitch(q,center,rawElapsed){
+ const tracked=micTracker.push(q,center);
+ latestMic={...tracked,center};lastMicAt=performance.now();
+ const s=session;
+ if(rawElapsed==null||view!=='stage'||!s?.running||s.finished||s.listenOnly)return;
  if(rawElapsed<s.from-.85||rawElapsed>s.to+.85)return;
  let raw={rawElapsed,tempo:s.speed,m:tracked.m,rms:q.rms,confidence:q.confidence};
  let priorRaw=s.rawFrames.at(-1);if(priorRaw&&rawElapsed<=priorRaw.rawElapsed+.002)return;
@@ -276,9 +322,9 @@ function watchPlayback(s){clearTimeout(s.watch);const from=s.audio?.currentTime;
 function readRange(){let s=session,a=E.clamp(+$('rangeA').value||0,0,s.song.duration),b=E.clamp(+$('rangeB').value||s.song.duration,0,s.song.duration);if(b<=a+.3){toast('終了時刻は開始時刻より後にしてください');return[0,s.song.duration]}return[a,b]}
 function changeKey(d){let s=session;if(s.running||s.song.audio||s.song.audioSrc){toast('停止中のガイド練習でのみ変更できます');return}s.key=E.clamp(s.key+d,-12,12);s.notes=s.song.notes.map((n,i)=>({...n,m:n.m+s.key,i}));s.pitchRange=null;$('keyValue').textContent=(s.key>0?'+':'')+s.key;resetSession(s.elapsed)}
 function changeSpeed(d){let s=session;if(s.running){toast('一時停止してから変更してください');return}s.speed=Math.round(E.clamp(s.speed+d,.5,1.5)*100)/100;$('speedValue').textContent=s.speed.toFixed(2)+'×';if(s.audio)s.audio.playbackRate=s.speed;if(s.video)s.video.playbackRate=s.speed;if(s.guideAudio)s.guideAudio.playbackRate=s.speed}
-function currentTime(s){if(!s.running)return s.elapsed;return s.audio?s.audio.currentTime:s.elapsed+(performance.now()-s.startedAt)/1000*s.speed}
-function stopTones(s){for(let o of s.tones){try{o.stop()}catch{}}s.tones.clear();s.lastTone=null}
-function tone(s,n,at){if(!context||s.guide<=0||s.guideAudio)return;let osc=context.createOscillator(),g=context.createGain(),dur=Math.max(.035,(n.e-at)/s.speed),now=context.currentTime;osc.type='sine';osc.frequency.value=E.hz(n.m);g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(s.guide*.25,now+.02);g.gain.setValueAtTime(s.guide*.25,now+Math.max(.025,dur-.025));g.gain.linearRampToValueAtTime(0,now+dur);osc.connect(g).connect(context.destination);osc.start(now);osc.stop(now+dur+.02);s.tones.add(osc);osc.onended=()=>{s.tones.delete(osc);g.disconnect()}}
+function currentTime(s){if(!s.running)return s.elapsed;return s.audio?s.audio.currentTime:s.elapsed+(context&&s.clockStart!=null?context.currentTime-s.clockStart:(performance.now()-s.startedAt)/1000)*s.speed}
+function stopTones(s){for(let o of s.tones){try{o.stop()}catch{}}s.tones.clear();s.lastTone=null;s.toneCursor=null}
+function tone(s,n,at,lead=0){if(!context||s.guide<=0||s.guideAudio)return;let osc=context.createOscillator(),g=context.createGain(),dur=Math.max(.035,(n.e-at)/s.speed),now=context.currentTime+lead;osc.type='sine';osc.frequency.value=E.hz(n.m);g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(s.guide*.25,now+.02);g.gain.setValueAtTime(s.guide*.25,now+Math.max(.025,dur-.025));g.gain.linearRampToValueAtTime(0,now+dur);osc.connect(g).connect(context.destination);osc.start(now);osc.stop(now+dur+.02);s.tones.add(osc);osc.onended=()=>{s.tones.delete(osc);g.disconnect()}}
 async function makeRecorder(s){if(!s.record||!stream||!window.MediaRecorder)return;try{s.chunks=[];const r=new MediaRecorder(stream);s.recorder=r;r.ondataavailable=e=>{if(e.data.size)s.chunks.push(e.data)};s.recordPromise=new Promise(resolve=>{r.onstop=()=>{s.blob=new Blob(s.chunks,{type:r.mimeType||'audio/webm'});resolve(s.blob)}});r.start(300)}catch{toast('録音はこのブラウザでは利用できません')}}
 async function togglePlay(){
  if(calibration){toast('自動調整の終了後に再開してください');return}
@@ -288,7 +334,7 @@ async function togglePlay(){
  try{
   // ボタンを押した直後に鳴らし始める（間に待ちを入れると自動再生が止められる）。
   getContext().catch(()=>{});
-  if(phoneStage() && !s.listenOnly && !stream?.getAudioTracks().some(t=>t.readyState==='live')){
+  if(!s.listenOnly && !stream?.getAudioTracks().some(t=>t.readyState==='live')){
    try{await connectMic()}catch(error){
     if(session!==s)return;
     s.micBlocked=true;
@@ -302,19 +348,19 @@ async function togglePlay(){
   if(!s.started){s.from=s.elapsed;if(s.loop){const [a,b]=readRange();s.from=a;s.to=b;s.elapsed=a}else s.to=s.song.duration}
   if(s.audio){s.audio.muted=false;s.audio.volume=s.volume;s.audio.currentTime=s.elapsed;s.audio.playbackRate=s.speed;await s.audio.play();if(session!==s){s.audio.pause();return}}
   s.started=true;if(s.recorder?.state==='paused')s.recorder.resume();
-  s.running=true;window.syncKaraokeScreen?.();s.startedAt=performance.now();$('tapStart').hidden=true;
+  pitchEpoch++;s.captureStart=context?.currentTime||0;s.running=true;window.syncKaraokeScreen?.();s.clockStart=context?.currentTime;s.startedAt=performance.now();$('tapStart').hidden=true;
   if(s.video){if(s.videoReady)playVideo(s);else $('mvIntro')?.classList.add('mv-intro-hide')}
   if(s.guideAudio&&(s.guideReady||!s.song.videoSrc)){s.guideAudio.currentTime=s.elapsed;s.guideAudio.playbackRate=s.speed;s.guideAudio.volume=s.guide;s.guideAudio.muted=!s.guide;if(s.guide)s.guideAudio.play().catch(()=>{})}
   applyMonitorState();s.lastSample=0;s.lastGraph=0;micTracker.reset();latestMic=null;
   $('stageState').textContent=s.listenOnly?'● 伴奏再生中':'● 歌唱中';$('stagePlay').textContent='Ⅱ 一時停止';$('seek').disabled=true;$('rangeA').disabled=$('rangeB').disabled=true;
   raf=requestAnimationFrame(stageTick);wakeUI();watchPlayback(s);if(!s.listenOnly)joinMic(s);
   if(s.audio&&s.volume<.02)toast('伴奏音量が0になっています。「通常表示」で上げてください');
- }catch(e){if(session===s){s.running=false;window.syncKaraokeScreen?.();applyMonitorState();$('stageState').textContent='画面をタップしてください';if(e.name!=='NotAllowedError'&&e.name!=='AbortError')toast(e.message||'曲を再生できません');showTapStart(s)}}
+ }catch(e){if(session===s){pitchEpoch++;s.running=false;window.syncKaraokeScreen?.();applyMonitorState();$('stageState').textContent='画面をタップしてください';if(e.name!=='NotAllowedError'&&e.name!=='AbortError')toast(e.message||'曲を再生できません');showTapStart(s)}}
  finally{s.starting=false;if(session===s&&$('stagePlay'))$('stagePlay').disabled=false}
 }
-function pauseSession(){let s=session;if(!s)return;document.body.classList.remove('ui-idle');if(s.running){s.elapsed=currentTime(s);s.running=false;window.syncKaraokeScreen?.();applyMonitorState();s.audio?.pause();s.video?.pause();s.guideAudio?.pause();stopTones(s);if(s.recorder?.state==='recording')s.recorder.pause()}cancelAnimationFrame(raf);if($('stagePlay')){$('stagePlay').textContent='▶ 再開';$('stageState').textContent='一時停止';$('seek').disabled=false;$('rangeA').disabled=$('rangeB').disabled=false}if(window.TVController)TVController.broadcast(s,s.elapsed,true)}
+function pauseSession(){let s=session;if(!s)return;document.body.classList.remove('ui-idle');if(s.running){s.elapsed=currentTime(s);pitchEpoch++;s.running=false;window.syncKaraokeScreen?.();applyMonitorState();s.audio?.pause();s.video?.pause();s.guideAudio?.pause();stopTones(s);if(s.recorder?.state==='recording')s.recorder.pause()}cancelAnimationFrame(raf);if($('stagePlay')){$('stagePlay').textContent='▶ 再開';$('stageState').textContent='一時停止';$('seek').disabled=false;$('rangeA').disabled=$('rangeB').disabled=false}if(window.TVController)TVController.broadcast(s,s.elapsed,true)}
 function resetSession(pos=0){let s=session;if(!s||s.mediaLoading)return;pauseSession();if(s.recorder&&s.recorder.state!=='inactive')s.recorder.stop();s.recorder=null;s.blob=null;s.recordPromise=null;s.frames=[];s.rawFrames=[];s.started=false;s.elapsed=E.clamp(pos,0,s.song.duration);s.from=s.elapsed;s.lastTone=null;s.lastSample=0;s.stats=null;micTracker.reset();latestMic=null;if(s.audio)s.audio.currentTime=s.elapsed;if(s.video){s.video.currentTime=s.elapsed;if(s.elapsed===0)$('mvIntro')?.classList.remove('mv-intro-hide')}if(s.guideAudio)s.guideAudio.currentTime=s.elapsed;$('stagePlay').textContent='▶ スタート';$('stageState').textContent='準備完了';s.doneScores={};s.liveSection=-1;s.shownScore=undefined;s.combo=s.maxCombo=0;s.comboAt=null;$('comboBox').hidden=true;$('sectionPop').hidden=true;drawSections(s);$('livePitch').innerHTML='— <small>Hz</small>';drawGraph(s,s.elapsed,null);updateTimeline(s,s.elapsed);updateLyrics(s,s.elapsed);if(window.TVController)TVController.broadcast(s,s.elapsed,true)}
-function cleanupSession(){document.body.classList.remove('ui-idle');if(!session)return;let s=session;cancelAnimationFrame(raf);s.running=false;window.syncKaraokeScreen?.();applyMonitorState();s.audio?.pause();s.video?.pause();s.guideAudio?.pause();stopTones(s);if(s.recorder&&s.recorder.state!=='inactive')try{s.recorder.stop()}catch{}s.mediaAbort?.abort();for(const url of s.mediaURLs||[])URL.revokeObjectURL(url);if(s.url)URL.revokeObjectURL(s.url);document.body.dataset.mvTheme='';session=null;applyMonitorState();if(phoneStage()&&stream)disconnectMic()}
+function cleanupSession(){document.body.classList.remove('ui-idle');if(!session)return;let s=session;cancelAnimationFrame(raf);pitchEpoch++;s.running=false;window.syncKaraokeScreen?.();applyMonitorState();s.audio?.pause();s.video?.pause();s.guideAudio?.pause();stopTones(s);if(s.recorder&&s.recorder.state!=='inactive')try{s.recorder.stop()}catch{}s.mediaAbort?.abort();for(const url of s.mediaURLs||[])URL.revokeObjectURL(url);if(s.url)URL.revokeObjectURL(s.url);document.body.dataset.mvTheme='';session=null;applyMonitorState();if(phoneStage()&&stream)disconnectMic()}
 function updateTimeline(s,t){if(!$('elapsed'))return;$('elapsed').textContent=fmt(t);$('seek').value=t;$('stageProgress').style.width=E.clamp(t/s.song.duration*100,0,100)+'%'}
 function updateLyrics(s,t){
  let lyric=s.song.lyrics||[],current,next,progress=0,words=[],info=KaraokeTools.lyricsAt(lyric,t,s.song.duration);
@@ -349,8 +395,24 @@ function popSection(sec,v){const el=$('sectionPop');if(!el)return;el.innerHTML='
 function stageTick(now){
  refreshMonitorMeter();
  let s=session;if(!s||!s.running)return;let t=currentTime(s);if(t>=s.to||s.audio?.ended){s.elapsed=Math.min(t,s.to);if(s.loop){pauseSession();let stat=E.analyze(s.frames,s.notes,s.from,s.to);toast(stat.score===null?'もう一度区間練習':'区間採点 '+stat.score.toFixed(1)+' 点');resetSession(s.from);togglePlay();return}finishSession();return}
- if(s.video&&s.video.readyState>=2&&Math.abs(s.video.currentTime-t)>.22&&!s.video.seeking){s.video.currentTime=Math.min(t,s.video.duration||t)}if(s.guideAudio&&s.guide&&!s.guideAudio.paused&&Math.abs(s.guideAudio.currentTime-t)>.10&&!s.guideAudio.seeking)s.guideAudio.currentTime=t;
- let n=E.noteAt(s.notes,t);if(n&&s.lastTone!==n.i){tone(s,n,t);s.lastTone=n.i}if(!n)s.lastTone=null;
+ if(s.audio){
+  MicAudio.alignMedia(s.video,t,s.speed,now,true);
+  if(s.guide)MicAudio.alignMedia(s.guideAudio,t,s.speed,now);
+ }
+ // Queue synthesized guides on the sample clock before the next paint.
+ if(!s.audio&&context&&s.guide>0&&!s.guideAudio){
+  s.toneCursor??=0;
+  while(s.toneCursor<s.notes.length){
+   const note=s.notes[s.toneCursor];
+   if(note.s>=s.to||note.s>t+.1*s.speed)break;
+   s.toneCursor++;
+   if(note.e>t)tone(s,note,Math.max(note.s,t),Math.max(0,note.s-t)/s.speed);
+  }
+ }else{
+  const note=E.noteAt(s.notes,t);
+  if(note&&s.lastTone!==note.i){tone(s,note,t);s.lastTone=note.i}
+  if(!note)s.lastTone=null;
+ }
  // Fallback still works on browsers lacking AudioWorklet; the worklet handles captures
  // independently of animation frame rate on supported browsers.
  if(!s.listenOnly&&!micWorklet&&now-s.lastSample>=25){s.lastSample=now;pollMicFallback()}

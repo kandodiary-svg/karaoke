@@ -9,18 +9,25 @@ const PEAK_TARGET=.55;
 // 直線域のあと滑らかに頭打ちにする。コンプレッサーと違い先読み遅延がない。
 function softCurve(){const n=4097,c=new Float32Array(n);for(let i=0;i<n;i++){const x=(i/(n-1)*2-1)*4,a=Math.abs(x);c[i]=Math.sign(x)*(a<=.6?a:.6+.35*Math.tanh((a-.6)/.35))}return c}
 function createMonitorGraph(ctx,source){
- const highpass=ctx.createBiquadFilter(),delay=ctx.createDelay(.35),gain=ctx.createGain(),shaper=ctx.createWaveShaper();
+ const highpass=ctx.createBiquadFilter(),gain=ctx.createGain(),shaper=ctx.createWaveShaper();
  highpass.type='highpass';highpass.frequency.value=75;highpass.Q.value=.707;
- delay.delayTime.value=0;gain.gain.value=0;shaper.curve=softCurve();shaper.oversample='none';
- source.connect(highpass);highpass.connect(delay);delay.connect(gain);gain.connect(shaper);
+ gain.gain.value=0;shaper.curve=softCurve();shaper.oversample='none';
+ source.connect(highpass);highpass.connect(gain);gain.connect(shaper);
  const meter=ctx.createAnalyser?.(),meterBuffer=meter?new Float32Array(1024):null;shaper.connect(ctx.destination);if(meter){meter.fftSize=1024;shaper.connect(meter)}
- let active=false,level=0,delayMs=0,disposed=false,envelope=0,applied=-1;
+ let delay=null,active=false,level=0,delayMs=0,disposed=false,envelope=0,applied=-1;
  function effective(){return envelope>0?Math.min(level,PEAK_TARGET/envelope):level}
  function assign(param,value,instant=false,tc=.025){const t=ctx.currentTime;param.cancelScheduledValues(t);if(instant){param.setValueAtTime(value,t)}else{param.setTargetAtTime(value,t,tc)}}
  function set(enabled,volume,ms){
   if(disposed)return false;
   level=clamp(volume,0,MAX_GAIN);delayMs=clamp(ms,0,300);active=!!enabled&&level>0;
-  assign(delay.delayTime,delayMs/1000,false);applied=active?effective():0;assign(gain.gain,applied/4,!active);
+  // No delay node or buffered tail on the direct route.
+  if(delayMs>0 && !delay){
+   delay=ctx.createDelay(.35);delay.delayTime.value=delayMs/1000;
+   highpass.disconnect(gain);highpass.connect(delay);delay.connect(gain);
+  }else if(!delayMs && delay){
+   highpass.disconnect(delay);delay.disconnect();delay=null;highpass.connect(gain);
+  }else if(delay)assign(delay.delayTime,delayMs/1000);
+  applied=active?effective():0;assign(gain.gain,applied/4,!active,.004);
   return active;
  }
  // 声の大きさに合わせて増幅を自動で抑え、割れない範囲に収める。
@@ -32,7 +39,25 @@ function createMonitorGraph(ctx,source){
 // 男女でキーの高さが違っても歌えるよう、オクターブ違いは同じ音として扱う。
 function fold(m,ref){return Number.isFinite(m)&&Number.isFinite(ref)?m-12*Math.round((m-ref)/12):m}
 function nearestNote(notes,t,limit=2.5){let lo=0,hi=notes.length;while(lo<hi){const mid=(lo+hi)>>1;if(notes[mid].e<=t)lo=mid+1;else hi=mid}const next=notes[lo],prev=notes[lo-1],dn=next?Math.max(0,next.s-t):Infinity,dp=prev?t-prev.e:Infinity,n=dn<=dp?next:prev;return Math.min(dn,dp)<=limit?n:null}
-function autoLatency(ctx){const out=(Number(ctx?.outputLatency)||0)||(Number(ctx?.baseLatency)||0)+.02;return Math.round(clamp(out*1000+30,30,350)/5)*5}
+function autoLatency(ctx,track){
+ const output=(Number(ctx?.baseLatency)||0)+(Number(ctx?.outputLatency)||0);
+ const input=Number(track?.getSettings?.().latency);
+ return Math.round(clamp(((output||.025)+(input>0?input:.03))*1000,0,800));
+}
+// Bound the recovery rate. Only jump for large discontinuities, never on every frame.
+function alignMedia(media,t,speed,now,video=false){
+ if(!media||media.paused||media.seeking||media.readyState<2||media.ended)return;
+ const drift=t-media.currentTime,abs=Math.abs(drift);
+ if(abs>(video ? .18 : .12)&&now-(media.lastSyncJump??-Infinity)>600){
+  media.currentTime=Math.min(t,media.duration||t);media.lastSyncJump=now;
+  if(media.playbackRate!==speed)media.playbackRate=speed;
+  return;
+ }
+ if(now-(media.lastSyncCheck??-Infinity)<100)return;
+ media.lastSyncCheck=now;
+ const rate=abs<(video ? .024 : .012)?speed:speed*(1+clamp(drift*.7,video?-.06:-.025,video ? .06 : .025));
+ if(Math.abs(media.playbackRate-rate)>.001)media.playbackRate=rate;
+}
 // 歌った高さの並びとお手本を重ね、いちばん合う時間のズレ（ms）を探す。
 function fitOffset(rawFrames,notes,baseMs,currentMs=0){
  const v=rawFrames.filter(f=>Number.isFinite(f.m)).slice(-1500);if(v.length<150||!notes.length)return currentMs;
@@ -83,5 +108,5 @@ function playCalibration(ctx,plan,volume=.18){
  for(const time of plan.times){const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=buffer;gain.gain.value=clamp(volume,0,.25);source.connect(gain);gain.connect(ctx.destination);source.onended=()=>{try{source.disconnect();gain.disconnect()}catch{}};source.start(time);entries.push({source,gain})}
  return ()=>{for(const {source,gain} of entries){try{source.stop()}catch{}try{source.disconnect();gain.disconnect()}catch{}}};
 }
-const api={MAX_GAIN,fitOffset,fold,nearestNote,autoLatency,createMonitorGraph,correctedTime,correctFrame,retimeFrames,correction,pulseWave,planCalibration,createCapture,estimateCalibration,playCalibration};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MicAudio=api;
+const api={MAX_GAIN,alignMedia,fitOffset,fold,nearestNote,autoLatency,createMonitorGraph,correctedTime,correctFrame,retimeFrames,correction,pulseWave,planCalibration,createCapture,estimateCalibration,playCalibration};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MicAudio=api;
 })(typeof window!=='undefined'?window:globalThis);
